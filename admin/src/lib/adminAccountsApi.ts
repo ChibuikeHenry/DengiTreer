@@ -21,12 +21,16 @@ const listAdminAccountsFn = httpsCallable<void, { admins: AdminAccountRow[] }>(
 const createAdminAccountFn = httpsCallable<
   {
     email: string
-    firstName: string
-    lastName: string
-    password: string
     permissions: AdminPermission[]
   },
-  { ok: boolean; uid: string; email: string; created: boolean; permissions: AdminPermission[] }
+  {
+    ok: boolean
+    uid: string
+    email: string
+    displayName?: string
+    created: boolean
+    permissions: AdminPermission[]
+  }
 >(functions, 'createAdminAccount')
 
 const updateAdminPermissionsFn = httpsCallable<
@@ -55,16 +59,13 @@ export async function listAdminAccounts(): Promise<AdminAccountRow[]> {
 
 export async function createAdminAccount(input: {
   email: string
-  firstName: string
-  lastName: string
-  password: string
   permissions: AdminPermission[]
 }) {
   try {
     const result = await createAdminAccountFn(input)
     return result.data
   } catch (err) {
-    throw new Error(callableErrorMessage(err, 'Could not create admin account.'))
+    throw new Error(callableErrorMessage(err, 'Could not grant dashboard access.'))
   }
 }
 

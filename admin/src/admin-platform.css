@@ -1094,6 +1094,60 @@
   grid-column: 1 / -1;
 }
 
+.dt-email-suggest {
+  position: relative;
+}
+
+.dt-email-suggest-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--dt-border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(26, 42, 18, 0.12);
+}
+
+.dt-email-suggest-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+
+.dt-email-suggest-item strong {
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: var(--dt-ink);
+}
+
+.dt-email-suggest-item span {
+  font-size: 0.78rem;
+  color: #6b7566;
+}
+
+.dt-email-suggest-item:hover,
+.dt-email-suggest-item.is-active {
+  background: #eef5e8;
+}
+
 .dt-cms-perms-block {
   margin-top: 0.85rem;
 }

@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import AdminPageToolbar from '../components/AdminPageToolbar'
 import { useAdminAuth } from '../context/AdminAuthContext'
 import {
@@ -8,6 +17,7 @@ import {
   updateAdminPermissions,
   type AdminAccountRow,
 } from '../lib/adminAccountsApi'
+import { useRealUsers } from '../lib/adminDataService'
 import {
   ADMIN_PERMISSION_OPTIONS,
   ADMIN_PERMISSIONS,
@@ -42,12 +52,6 @@ function loadSystemSettings(): CmsSystemSettings {
   } catch {
     return DEFAULT_SYSTEM
   }
-}
-
-function generateTempPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$'
-  const bytes = crypto.getRandomValues(new Uint8Array(12))
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
 }
 
 function initialsFromName(name: string, email: string): string {
@@ -151,6 +155,7 @@ function PermissionChecklist({
 export default function AdminSettingsPage() {
   const { user, can, refreshAccess } = useAdminAuth()
   const canManage = can('manage_admins')
+  const { users: platformUsers } = useRealUsers()
 
   const [admins, setAdmins] = useState<AdminAccountRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -159,9 +164,11 @@ export default function AdminSettingsPage() {
   const [system, setSystem] = useState<CmsSystemSettings>(loadSystemSettings)
   const [systemSaved, setSystemSaved] = useState('')
 
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
+  const [emailSuggestOpen, setEmailSuggestOpen] = useState(false)
+  const [emailActiveIndex, setEmailActiveIndex] = useState(0)
+  const emailSuggestId = useId()
+  const emailFieldRef = useRef<HTMLDivElement>(null)
   const [role, setRole] = useState<StaffRole>('content_editor')
   const [permissions, setPermissions] = useState<AdminPermission[]>([
     ...ROLE_PRESETS.content_editor,
@@ -200,10 +207,76 @@ export default function AdminSettingsPage() {
   const slotsRemaining = Math.max(0, MAX_ADDITIONAL_STAFF - additionalStaff.length)
   const canAddMore = slotsRemaining > 0
 
+  const staffEmails = useMemo(
+    () => new Set(admins.map((a) => a.email.trim().toLowerCase()).filter(Boolean)),
+    [admins],
+  )
+
+  const emailSuggestions = useMemo(() => {
+    const q = email.trim().toLowerCase()
+    if (q.length < 2) return []
+    return platformUsers
+      .filter((u) => {
+        const userEmail = u.email.trim().toLowerCase()
+        if (!userEmail || userEmail === 'no email') return false
+        if (staffEmails.has(userEmail)) return false
+        const name = u.name.trim().toLowerCase()
+        return userEmail.includes(q) || name.includes(q)
+      })
+      .slice(0, 8)
+  }, [email, platformUsers, staffEmails])
+
+  const showEmailSuggestions =
+    emailSuggestOpen && email.trim().length >= 2 && emailSuggestions.length > 0
+
+  useEffect(() => {
+    setEmailActiveIndex(0)
+  }, [email, emailSuggestions.length])
+
+  useEffect(() => {
+    if (!emailSuggestOpen) return
+    function onPointerDown(event: MouseEvent) {
+      if (!emailFieldRef.current?.contains(event.target as Node)) {
+        setEmailSuggestOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [emailSuggestOpen])
+
+  function selectEmailSuggestion(nextEmail: string) {
+    setEmail(nextEmail)
+    setEmailSuggestOpen(false)
+    setCreateError('')
+  }
+
+  function handleEmailKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!showEmailSuggestions) {
+      if (event.key === 'ArrowDown' && emailSuggestions.length > 0) {
+        setEmailSuggestOpen(true)
+      }
+      return
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setEmailActiveIndex((i) => (i + 1) % emailSuggestions.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setEmailActiveIndex((i) => (i - 1 + emailSuggestions.length) % emailSuggestions.length)
+    } else if (event.key === 'Enter') {
+      const pick = emailSuggestions[emailActiveIndex]
+      if (pick) {
+        event.preventDefault()
+        selectEmailSuggestion(pick.email)
+      }
+    } else if (event.key === 'Escape') {
+      setEmailSuggestOpen(false)
+    }
+  }
+
   function resetAddForm() {
-    setFirstName('')
-    setLastName('')
     setEmail('')
+    setEmailSuggestOpen(false)
     setRole('content_editor')
     setPermissions([...ROLE_PRESETS.content_editor])
     setCreateError('')
@@ -236,24 +309,19 @@ export default function AdminSettingsPage() {
     setCreateError('')
     setCreateSuccess('')
     setCreating(true)
-    const tempPassword = generateTempPassword()
     try {
       const result = await createAdminAccount({
         email,
-        firstName,
-        lastName,
-        password: tempPassword,
         permissions,
       })
       const roleLabel = role === 'admin' ? 'Admin' : 'Content Editor'
-      setCreateSuccess(
-        `${roleLabel} added for ${result.email}. Temporary password: ${tempPassword}`,
-      )
+      const who = result.displayName?.trim() || result.email
+      setCreateSuccess(`Dashboard access granted to ${who} as ${roleLabel}.`)
       resetAddForm()
       await loadAdmins()
       await refreshAccess()
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'Could not add staff account.')
+      setCreateError(err instanceof Error ? err.message : 'Could not grant dashboard access.')
     } finally {
       setCreating(false)
     }
@@ -414,42 +482,64 @@ export default function AdminSettingsPage() {
           {canManage && canAddMore ? (
             <form className="dt-cms-add-admin" onSubmit={(e) => void handleAddAdmin(e)}>
               <h3>Add Staff</h3>
+              <p className="dt-settings-muted" style={{ marginBottom: '0.75rem' }}>
+                Enter the email of an existing DengiTree account to grant CMS dashboard access.
+              </p>
               {createError ? <p className="dt-settings-error">{createError}</p> : null}
               {createSuccess ? <p className="dt-settings-success">{createSuccess}</p> : null}
               <div className="dt-cms-add-grid">
-                <div className="dt-field">
-                  <label htmlFor="add-admin-first">First Name</label>
-                  <input
-                    id="add-admin-first"
-                    placeholder="Enter first name"
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    required
-                    disabled={creating}
-                  />
-                </div>
-                <div className="dt-field">
-                  <label htmlFor="add-admin-last">Last Name</label>
-                  <input
-                    id="add-admin-last"
-                    placeholder="Enter last name"
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    required
-                    disabled={creating}
-                  />
-                </div>
-                <div className="dt-field dt-cms-add-span">
+                <div className="dt-field dt-cms-add-span" ref={emailFieldRef}>
                   <label htmlFor="add-admin-email">Email Address</label>
-                  <input
-                    id="add-admin-email"
-                    type="email"
-                    placeholder="Enter email address"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    disabled={creating}
-                  />
+                  <div className={`dt-email-suggest${showEmailSuggestions ? ' is-open' : ''}`}>
+                    <input
+                      id="add-admin-email"
+                      type="email"
+                      role="combobox"
+                      aria-expanded={showEmailSuggestions}
+                      aria-controls={emailSuggestId}
+                      aria-autocomplete="list"
+                      aria-activedescendant={
+                        showEmailSuggestions && emailSuggestions[emailActiveIndex]
+                          ? `${emailSuggestId}-${emailSuggestions[emailActiveIndex].id}`
+                          : undefined
+                      }
+                      placeholder="Start typing name or email…"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value)
+                        setEmailSuggestOpen(true)
+                      }}
+                      onFocus={() => {
+                        if (email.trim().length >= 2) setEmailSuggestOpen(true)
+                      }}
+                      onKeyDown={handleEmailKeyDown}
+                      required
+                      disabled={creating}
+                      autoComplete="off"
+                    />
+                    {showEmailSuggestions ? (
+                      <ul className="dt-email-suggest-list" id={emailSuggestId} role="listbox">
+                        {emailSuggestions.map((suggestion, index) => (
+                          <li key={suggestion.id} role="presentation">
+                            <button
+                              type="button"
+                              id={`${emailSuggestId}-${suggestion.id}`}
+                              role="option"
+                              aria-selected={index === emailActiveIndex}
+                              className={`dt-email-suggest-item${
+                                index === emailActiveIndex ? ' is-active' : ''
+                              }`}
+                              onMouseEnter={() => setEmailActiveIndex(index)}
+                              onClick={() => selectEmailSuggestion(suggestion.email)}
+                            >
+                              <strong>{suggestion.name}</strong>
+                              <span>{suggestion.email}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="dt-field dt-cms-add-span">
                   <label htmlFor="add-admin-role">Role</label>
@@ -489,7 +579,7 @@ export default function AdminSettingsPage() {
                   Cancel
                 </button>
                 <button type="submit" className="dt-btn-primary" disabled={creating}>
-                  {creating ? 'Adding…' : '+ Add Staff'}
+                  {creating ? 'Granting…' : '+ Grant Access'}
                 </button>
               </div>
             </form>

@@ -162,12 +162,13 @@ export default function BuildMyTreePage() {
           <>
             <ol className="build-tree-steps">
               <li>
-                <strong>Prepare your file</strong> — spreadsheet, Word/PDF, photos of handwritten
-                notes, or any other document with names and relationships. A CSV template is
-                optional if you prefer a sheet.
+                <strong>Download the spreadsheet</strong> — fill in yourself first, then add
+                parents, siblings, spouse, children, and other relatives using the relationship
+                columns.
               </li>
               <li>
-                <strong>Upload your file</strong> and tell us how to reach you.
+                <strong>Upload your completed file</strong> and tell us how to reach you. Word/PDF
+                or photos of notes are also accepted if you prefer.
               </li>
               <li>
                 <strong>We build your tree</strong> on your account — usually within a few working
@@ -176,11 +177,15 @@ export default function BuildMyTreePage() {
             </ol>
 
             <p className="build-tree-template-row">
-              <a href="/tree-build-template.csv" download className="build-tree-template-link">
-                Download CSV template (optional)
+              <a
+                href="/DengiTree-Build-My-Family-Tree.xlsx"
+                download="DengiTree - Build My Family Tree For Me.xlsx"
+                className="build-tree-template-link"
+              >
+                Download Excel template
               </a>
               <span className="field-hint">
-                Columns: name, relationship, parents, dates, notes.
+                Start Here → fill My Family &amp; Relationships, then upload.
               </span>
             </p>
 

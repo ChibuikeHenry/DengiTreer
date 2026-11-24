@@ -1,5 +1,4 @@
 import {
-  findMemberForParentLink,
   memberRelationshipLabel,
   roleLabel,
   treeMemberRoleLabel,
@@ -34,69 +33,109 @@ export function parseDeepSearchMemberId(memberId: string): {
   }
 }
 
+/**
+ * Precise synonym sets for relationship search.
+ * A query token that matches any alias in a set only matches members who have
+ * one of that same set in their relationship terms — never the whole "parent"
+ * bucket (so "daddy" ≠ stepmother / grandfather).
+ */
+const FATHER_ALIASES = [
+  'father',
+  'dad',
+  'daddy',
+  'papa',
+  'step-father',
+  'stepfather',
+  'adoptive father',
+]
+const MOTHER_ALIASES = [
+  'mother',
+  'mom',
+  'mommy',
+  'mama',
+  'step-mother',
+  'stepmother',
+  'adoptive mother',
+]
+const PARENT_ALIASES = [
+  'parent',
+  'parents',
+  'step-parent',
+  'stepparent',
+  'step parent',
+  'adoptive parent',
+]
+const GRANDFATHER_ALIASES = [
+  'grandfather',
+  'grandpa',
+  'step-grandfather',
+  'paternal grandfather',
+  'maternal grandfather',
+]
+const GRANDMOTHER_ALIASES = [
+  'grandmother',
+  'grandma',
+  'step-grandmother',
+  'paternal grandmother',
+  'maternal grandmother',
+]
+const GRANDPARENT_ALIASES = ['grandparent', 'grandparents', 'paternal', 'maternal']
+const GREAT_GRANDPARENT_ALIASES = [
+  'great-grandparent',
+  'great grandparent',
+  'great-grandfather',
+  'great grandfather',
+  'great-grandmother',
+  'great grandmother',
+  'great grandma',
+  'great grandpa',
+]
+const SON_ALIASES = ['son']
+const DAUGHTER_ALIASES = ['daughter']
+const CHILD_ALIASES = ['child', 'children', 'kid', 'kids']
+const BROTHER_ALIASES = [
+  'brother',
+  'half-brother',
+  'half brother',
+  'step-brother',
+  'step brother',
+]
+const SISTER_ALIASES = ['sister', 'half-sister', 'half sister', 'step-sister', 'step sister']
+const SIBLING_ALIASES = ['sibling', 'siblings']
+const HUSBAND_ALIASES = ['husband']
+const WIFE_ALIASES = ['wife']
+const SPOUSE_ALIASES = ['spouse', 'partner', 'married']
+const FAMILY_ALIASES = ['family', 'relative', 'relatives', 'relation', 'relationship']
+
+const RELATIONSHIP_SYNONYM_SETS: string[][] = [
+  FATHER_ALIASES,
+  MOTHER_ALIASES,
+  PARENT_ALIASES,
+  GRANDFATHER_ALIASES,
+  GRANDMOTHER_ALIASES,
+  GRANDPARENT_ALIASES,
+  GREAT_GRANDPARENT_ALIASES,
+  SON_ALIASES,
+  DAUGHTER_ALIASES,
+  CHILD_ALIASES,
+  BROTHER_ALIASES,
+  SISTER_ALIASES,
+  SIBLING_ALIASES,
+  HUSBAND_ALIASES,
+  WIFE_ALIASES,
+  SPOUSE_ALIASES,
+  FAMILY_ALIASES,
+]
+
+/** Flat list used only to detect whether a query token is a relationship word. */
 const FAMILY_QUERY_ALIASES: Record<string, string[]> = {
-  parent: [
-    'parent',
-    'parents',
-    'mother',
-    'father',
-    'mom',
-    'mommy',
-    'dad',
-    'daddy',
-    'mama',
-    'papa',
-    'step-mother',
-    'stepmother',
-    'step-father',
-    'stepfather',
-    'step-parent',
-    'stepparent',
-    'adoptive mother',
-    'adoptive father',
-    'adoptive parent',
-  ],
-  grandparent: [
-    'grandparent',
-    'grandparents',
-    'grandmother',
-    'grandfather',
-    'grandma',
-    'grandpa',
-    'paternal',
-    'maternal',
-    'paternal grandmother',
-    'paternal grandfather',
-    'maternal grandmother',
-    'maternal grandfather',
-    'step-grandmother',
-    'step-grandfather',
-  ],
-  'great-grandparent': [
-    'great-grandparent',
-    'great grandparent',
-    'great-grandmother',
-    'great-grandfather',
-    'great grandma',
-    'great grandpa',
-  ],
-  child: ['child', 'children', 'son', 'daughter', 'kid', 'kids'],
-  sibling: [
-    'sibling',
-    'siblings',
-    'brother',
-    'sister',
-    'half-brother',
-    'half brother',
-    'half-sister',
-    'half sister',
-    'step-brother',
-    'step brother',
-    'step-sister',
-    'step sister',
-  ],
-  spouse: ['spouse', 'husband', 'wife', 'partner', 'married'],
-  family: ['family', 'relative', 'relatives', 'relation', 'relationship'],
+  parent: [...FATHER_ALIASES, ...MOTHER_ALIASES, ...PARENT_ALIASES],
+  grandparent: [...GRANDFATHER_ALIASES, ...GRANDMOTHER_ALIASES, ...GRANDPARENT_ALIASES],
+  'great-grandparent': GREAT_GRANDPARENT_ALIASES,
+  child: [...SON_ALIASES, ...DAUGHTER_ALIASES, ...CHILD_ALIASES],
+  sibling: [...BROTHER_ALIASES, ...SISTER_ALIASES, ...SIBLING_ALIASES],
+  spouse: [...HUSBAND_ALIASES, ...WIFE_ALIASES, ...SPOUSE_ALIASES],
+  family: FAMILY_ALIASES,
 }
 
 /** Gender-neutral relationship terms shared by every parent (not mom/dad). */
@@ -215,55 +254,41 @@ export function relationshipToYouTerms(member: TreeMember): string[] {
   return [...terms]
 }
 
-function linkedRelativeNames(member: TreeMember, members: TreeMember[]): string[] {
-  const names: string[] = []
-  const father = findMemberForParentLink(members, member.sharedFatherMemberId)
-  const mother = findMemberForParentLink(members, member.sharedMotherMemberId)
-  if (father?.displayName) {
-    names.push(father.displayName, father.firstName, `child of ${father.displayName}`)
-  }
-  if (mother?.displayName) {
-    names.push(mother.displayName, mother.firstName, `child of ${mother.displayName}`)
-  }
-  if (father && mother) {
-    names.push(`child of ${father.displayName} and ${mother.displayName}`)
-  }
-  return names
-}
-
-function memberSearchHaystack(member: TreeMember, members: TreeMember[]): string {
+/** Name (+ email) only — no bios / "child of …" text that false-match name fragments like "chi". */
+function memberTextHaystack(member: TreeMember): string {
   const parts = [
     member.displayName,
     member.firstName,
     member.lastName,
-    member.bio,
-    member.parentSlot,
-    member.parentKind,
-    member.lineageSide,
-    member.siblingRelationship,
-    member.memberStatus,
-    member.gender,
     member.inviteeEmail,
-    member.dateOfBirth,
-    member.dateOfDeath,
-    ...relationshipToYouTerms(member),
-    ...linkedRelativeNames(member, members),
   ]
   return normalize(
     parts.filter((p): p is string => Boolean(p && String(p).trim())).join(' '),
   )
 }
 
+function memberRelationTermSet(member: TreeMember): Set<string> {
+  return new Set(relationshipToYouTerms(member).map(normalize))
+}
+
 function selfSearchHaystack(name: string, position: string | null): string {
   return normalize([name, position, 'you', 'self', 'me', 'profile'].filter(Boolean).join(' '))
 }
 
-/** True when `token` is a relationship word (exact or clear prefix), not a name that merely contains one. */
+/** Short abbreviations users intentionally type for relationships. */
+const SHORT_RELATION_PREFIXES = new Set(['bro', 'sis', 'mom', 'dad', 'kid', 'mum', 'pop'])
+
+/**
+ * True when `token` is a relationship word (exact or clear prefix), not a name fragment.
+ * "chi" must NOT match "child" — that broke name search for Chinyere / chichi.
+ */
 function tokenMatchesAlias(token: string, alias: string): boolean {
   if (!token || !alias) return false
   if (token === alias) return true
-  // "bro" → brother, "moth" → mother (prefix of alias)
-  if (token.length >= 3 && alias.startsWith(token)) return true
+  // Intentional short abbreviations: "bro" → brother, "dad" → daddy (via extension rule below)
+  if (SHORT_RELATION_PREFIXES.has(token) && alias.startsWith(token)) return true
+  // Longer prefixes only: "chil" → child, "moth" → mother, "grand" → grandfather
+  if (token.length >= 4 && alias.startsWith(token)) return true
   // "daddy" → dad, "mommy" → mom (token extends a short alias)
   if (alias.length >= 3 && token.startsWith(alias) && token.length <= alias.length + 3) return true
   return false
@@ -273,18 +298,30 @@ function tokenMatchesAnyAlias(token: string, aliases: string[]): boolean {
   return aliases.some((alias) => tokenMatchesAlias(token, alias))
 }
 
-function haystackMatchesRelationshipToken(token: string, haystack: string): boolean {
-  for (const aliases of Object.values(FAMILY_QUERY_ALIASES)) {
-    const normalizedAliases = aliases.map(normalize)
-    if (!tokenMatchesAnyAlias(token, normalizedAliases)) continue
-    if (normalizedAliases.some((alias) => haystack.includes(alias))) return true
+/** Synonym set(s) a relationship token maps to (exact term match, not substring). */
+function synonymSetsForToken(token: string): string[][] {
+  const matched: string[][] = []
+  for (const set of RELATIONSHIP_SYNONYM_SETS) {
+    const normalized = set.map(normalize)
+    if (tokenMatchesAnyAlias(token, normalized)) matched.push(normalized)
   }
-  return false
+  return matched
 }
 
-function queryMatchesHaystack(query: string, haystack: string): boolean {
+function relationTermsMatchToken(token: string, relationTerms: Set<string>): boolean {
+  const sets = synonymSetsForToken(token)
+  if (sets.length === 0) return false
+  return sets.some((synonyms) => synonyms.some((alias) => relationTerms.has(alias)))
+}
+
+function queryMatchesMember(
+  query: string,
+  haystack: string,
+  relationTerms: Set<string>,
+): boolean {
   const q = normalize(query)
   if (!q) return true
+  // Direct text match against name / bio / etc. (not relationship expansion).
   if (haystack.includes(q)) return true
 
   const tokens = q.split(' ').filter(Boolean)
@@ -293,8 +330,9 @@ function queryMatchesHaystack(query: string, haystack: string): boolean {
   }
 
   // Relationship search: match only when a query *token* is a relationship term.
-  // Never use `query.includes(alias)` — that made "Jason" match all sons and
-  // "daddy jennifer" match every parent because of the substring "dad".
+  // Match against this member's relationship terms with precise synonym sets —
+  // never substring-scan the full haystack (that made "father" hit "grandfather"
+  // and "mama" hit names like "akwa mama" when searching "daddy").
   const allAliases = Object.values(FAMILY_QUERY_ALIASES).flat().map(normalize)
   const familyWideAliases = FAMILY_QUERY_ALIASES.family.map(normalize)
   const relationshipTokens = tokens.filter((token) => tokenMatchesAnyAlias(token, allAliases))
@@ -311,7 +349,7 @@ function queryMatchesHaystack(query: string, haystack: string): boolean {
   }
 
   const relationshipOk = relationshipTokens.every((token) =>
-    haystackMatchesRelationshipToken(token, haystack),
+    relationTermsMatchToken(token, relationTerms),
   )
   if (!relationshipOk) return false
 
@@ -394,15 +432,21 @@ export function filterTreeSearchEntries(
     .map((entry) => {
       if (entry.kind === 'self') {
         const haystack = selfSearchHaystack(options.selfName, options.selfPosition)
-        if (!queryMatchesHaystack(q, haystack)) return null
+        const relationTerms = new Set(
+          ['you', 'self', 'me', 'profile', options.selfPosition]
+            .filter((value): value is string => Boolean(value?.trim()))
+            .map(normalize),
+        )
+        if (!queryMatchesMember(q, haystack, relationTerms)) return null
         return { entry, score: matchScore(q, entry.name, haystack) }
       }
       // Prefer full index key (includes via:<owner>:<id> for deep hits).
       const member = memberById.get(entry.key) ??
         (entry.memberId ? memberById.get(entry.memberId) : null)
       if (!member) return null
-      const haystack = memberSearchHaystack(member, members)
-      if (!queryMatchesHaystack(q, haystack)) return null
+      const haystack = memberTextHaystack(member)
+      const relationTerms = memberRelationTermSet(member)
+      if (!queryMatchesMember(q, haystack, relationTerms)) return null
       return { entry, score: matchScore(q, entry.name, haystack) }
     })
     .filter((row): row is { entry: TreeSearchEntry; score: number } => Boolean(row))

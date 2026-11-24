@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   collection,
   onSnapshot,
@@ -6,13 +6,15 @@ import {
   orderBy,
   doc,
   updateDoc,
-  addDoc,
   serverTimestamp,
 } from 'firebase/firestore'
 import { db } from '../firebase'
 import AdminPageToolbar from '../components/AdminPageToolbar'
 import { useUserFamilyTree, type AdminTreeMember } from '../lib/useUserFamilyTree'
+import { useMemberSubtree } from '../lib/useMemberSubtree'
 import { IconTree } from '../components/AdminNavIcons'
+import { adminCreateFamilyMemberForTree } from '../lib/adminTreeBuildApi'
+import { type AddRoleType } from '../lib/mapAnchorRelative'
 
 export type TreeRequest = {
   id: string
@@ -114,7 +116,16 @@ function formatDateStr(timestamp: any): string {
   }
 }
 
-type AddRoleType = 'grandparent' | 'parent' | 'sibling' | 'spouse' | 'child'
+type FocusTreeUser = {
+  uid: string
+  name: string
+  email: string
+}
+
+/** Account tree or an unclaimed member sub-tree the admin is building. */
+type BuildFocus =
+  | { kind: 'account'; uid: string; name: string; email: string }
+  | { kind: 'member'; hostUid: string; member: AdminTreeMember }
 
 export default function CreateFamilyTreePage() {
   const [requests, setRequests] = useState<TreeRequest[]>(INITIAL_SAMPLE_REQUESTS)
@@ -122,15 +133,25 @@ export default function CreateFamilyTreePage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'in_progress' | 'completed'>('all')
 
-  // Building Mode State
-  const [buildingTreeForUser, setBuildingTreeForUser] = useState<{
-    uid: string
-    name: string
-    email: string
-  } | null>(null)
+  // Request owner stays fixed; focusStack is who we're currently building for.
+  const [buildingTreeForUser, setBuildingTreeForUser] = useState<FocusTreeUser | null>(null)
+  const [focusStack, setFocusStack] = useState<BuildFocus[]>([])
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>('self')
 
   const [activeAddModalRole, setActiveAddModalRole] = useState<AddRoleType | null>(null)
   const [quickActionsMenuOpen, setQuickActionsMenuOpen] = useState(false)
+
+  const activeFocus: BuildFocus | null = focusStack.length
+    ? focusStack[focusStack.length - 1]
+    : buildingTreeForUser
+      ? { kind: 'account', ...buildingTreeForUser }
+      : null
+
+  const accountFocusUid = activeFocus?.kind === 'account' ? activeFocus.uid : null
+  const memberFocus =
+    activeFocus?.kind === 'member'
+      ? { hostUid: activeFocus.hostUid, member: activeFocus.member }
+      : null
 
   // Listen to Firestore treeBuildRequests
   useEffect(() => {
@@ -221,8 +242,98 @@ export default function CreateFamilyTreePage() {
     }
   }
 
-  // Live User Family Tree data when building tree for user
-  const userTreeData = useUserFamilyTree(buildingTreeForUser?.uid ?? null)
+  const accountTreeData = useUserFamilyTree(accountFocusUid)
+  const memberTreeData = useMemberSubtree(memberFocus?.hostUid ?? null, memberFocus?.member ?? null)
+  const userTreeData = memberFocus ? memberTreeData : accountTreeData
+
+  const activeTreeUser = useMemo(() => {
+    if (!activeFocus) return null
+    if (activeFocus.kind === 'account') {
+      return { uid: activeFocus.uid, name: activeFocus.name, email: activeFocus.email }
+    }
+    return {
+      uid: activeFocus.member.id,
+      name: activeFocus.member.name.replace(/\s*\(Self\)\s*$/i, ''),
+      email: activeFocus.member.email || '',
+    }
+  }, [activeFocus])
+
+  const writeTarget = useMemo(() => {
+    if (!activeFocus || !buildingTreeForUser) return null
+    if (activeFocus.kind === 'account') {
+      return { treeOwnerUid: activeFocus.uid, builtForMemberId: null as string | null }
+    }
+    return { treeOwnerUid: activeFocus.hostUid, builtForMemberId: activeFocus.member.id }
+  }, [activeFocus, buildingTreeForUser])
+
+  const selectedMember = useMemo(() => {
+    if (!selectedMemberId || selectedMemberId === 'self') {
+      return userTreeData.members.find((m) => m.isSelf) ?? null
+    }
+    return userTreeData.members.find((m) => m.id === selectedMemberId) ?? null
+  }, [selectedMemberId, userTreeData.members])
+
+  function enterBuilder(user: FocusTreeUser) {
+    setBuildingTreeForUser(user)
+    setFocusStack([])
+    setSelectedMemberId('self')
+    setQuickActionsMenuOpen(false)
+  }
+
+  function leaveBuilder() {
+    setBuildingTreeForUser(null)
+    setFocusStack([])
+    setSelectedMemberId('self')
+    setActiveAddModalRole(null)
+  }
+
+  function currentHostUid(): string {
+    if (!activeFocus) return buildingTreeForUser?.uid || ''
+    if (activeFocus.kind === 'account') return activeFocus.uid
+    return activeFocus.hostUid
+  }
+
+  /** Click any person → start building THEIR tree (claimed account or unclaimed sub-tree). */
+  function handleSelectMember(member: AdminTreeMember) {
+    if (member.isSelf) {
+      setSelectedMemberId('self')
+      return
+    }
+
+    if (member.claimed && member.targetTreeUid) {
+      const next: BuildFocus = {
+        kind: 'account',
+        uid: member.targetTreeUid,
+        name: member.name,
+        email: member.email || '',
+      }
+      setFocusStack((prev) => {
+        const last = prev[prev.length - 1]
+        if (last?.kind === 'account' && last.uid === next.uid) return prev
+        return [...prev, next]
+      })
+      setSelectedMemberId('self')
+      return
+    }
+
+    const hostUid = currentHostUid()
+    const next: BuildFocus = {
+      kind: 'member',
+      hostUid,
+      member: { ...member, isSelf: false },
+    }
+    setFocusStack((prev) => {
+      const last = prev[prev.length - 1]
+      if (last?.kind === 'member' && last.member.id === next.member.id) return prev
+      return [...prev, next]
+    })
+    setSelectedMemberId('self')
+  }
+
+  function handleFocusBack() {
+    setFocusStack((prev) => prev.slice(0, -1))
+    setSelectedMemberId('self')
+  }
 
   return (
     <>
@@ -234,11 +345,19 @@ export default function CreateFamilyTreePage() {
       {/* Main Container */}
       <div style={{ padding: '1.25rem 1.75rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
         {/* VIEW 1: Tree Builder Mode */}
-        {buildingTreeForUser ? (
+        {buildingTreeForUser && activeTreeUser ? (
           <TreeBuilderCanvasView
-            targetUser={buildingTreeForUser}
+            requestOwner={buildingTreeForUser}
+            targetUser={activeTreeUser}
+            focusKind={activeFocus?.kind ?? 'account'}
             treeData={userTreeData}
-            onBack={() => setBuildingTreeForUser(null)}
+            selectedMemberId={selectedMemberId}
+            selectedMember={selectedMember}
+            canFocusBack={focusStack.length > 0}
+            onFocusBack={handleFocusBack}
+            onSelectMember={handleSelectMember}
+            onSelectSelf={() => setSelectedMemberId('self')}
+            onBack={leaveBuilder}
             onOpenAddModal={(role) => setActiveAddModalRole(role)}
             quickActionsOpen={quickActionsMenuOpen}
             setQuickActionsOpen={setQuickActionsMenuOpen}
@@ -532,7 +651,7 @@ export default function CreateFamilyTreePage() {
                     <button
                       type="button"
                       onClick={() =>
-                        setBuildingTreeForUser({
+                        enterBuilder({
                           uid: activeRequest.uid,
                           name: activeRequest.fullName,
                           email: activeRequest.email,
@@ -804,13 +923,18 @@ export default function CreateFamilyTreePage() {
         )}
       </div>
 
-      {/* Add Relative Modal */}
-      {activeAddModalRole && buildingTreeForUser ? (
+      {/* Add Relative Modal — always adds for the person whose tree is currently focused */}
+      {activeAddModalRole && buildingTreeForUser && activeTreeUser && writeTarget ? (
         <AddRelativeModal
           role={activeAddModalRole}
-          targetUid={buildingTreeForUser.uid}
-          targetName={buildingTreeForUser.name}
+          focusName={activeTreeUser.name}
+          treeOwnerUid={writeTarget.treeOwnerUid}
+          builtForMemberId={writeTarget.builtForMemberId}
           onClose={() => setActiveAddModalRole(null)}
+          onCreated={() => {
+            setActiveAddModalRole(null)
+            setSelectedMemberId('self')
+          }}
         />
       ) : null}
     </>
@@ -927,15 +1051,31 @@ function StatusPill({ status }: { status: TreeRequest['status'] }) {
 
 /* Tree Builder Canvas Component */
 function TreeBuilderCanvasView({
+  requestOwner,
   targetUser,
+  focusKind,
   treeData,
+  selectedMemberId,
+  selectedMember,
+  canFocusBack,
+  onFocusBack,
+  onSelectMember,
+  onSelectSelf,
   onBack,
   onOpenAddModal,
   quickActionsOpen,
   setQuickActionsOpen,
 }: {
+  requestOwner: { uid: string; name: string; email: string }
   targetUser: { uid: string; name: string; email: string }
+  focusKind: 'account' | 'member'
   treeData: ReturnType<typeof useUserFamilyTree>
+  selectedMemberId: string | null
+  selectedMember: AdminTreeMember | null
+  canFocusBack: boolean
+  onFocusBack: () => void
+  onSelectMember: (member: AdminTreeMember) => void
+  onSelectSelf: () => void
   onBack: () => void
   onOpenAddModal: (role: AddRoleType) => void
   quickActionsOpen: boolean
@@ -943,6 +1083,8 @@ function TreeBuilderCanvasView({
 }) {
   const { members, loading } = treeData
   const selfMember = members.find((m) => m.isSelf)
+  const anchorLabel = targetUser.name
+  const isDrilledIn = canFocusBack
 
   const grandparents = members.filter((m) => !m.isSelf && m.rawRole === 'grandparent')
   const parents = members.filter(
@@ -957,31 +1099,78 @@ function TreeBuilderCanvasView({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {/* Back Top Nav Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <button
-          type="button"
-          onClick={onBack}
-          style={{
-            background: '#ffffff',
-            border: '1px solid #c9dcb8',
-            borderRadius: '8px',
-            padding: '0.5rem 0.9rem',
-            fontSize: '0.82rem',
-            fontWeight: 700,
-            color: '#163706',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-          }}
-        >
-          ← Back to Requests
-        </button>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={onBack}
+            style={{
+              background: '#ffffff',
+              border: '1px solid #c9dcb8',
+              borderRadius: '8px',
+              padding: '0.5rem 0.9rem',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: '#163706',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+            }}
+          >
+            ← Back to Requests
+          </button>
+          {canFocusBack ? (
+            <button
+              type="button"
+              onClick={onFocusBack}
+              style={{
+                background: '#eef5e8',
+                border: '1px solid #c9dcb8',
+                borderRadius: '8px',
+                padding: '0.5rem 0.9rem',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                color: '#163706',
+                cursor: 'pointer',
+              }}
+            >
+              ← Back to {requestOwner.name}
+            </button>
+          ) : null}
+        </div>
 
-        <span style={{ fontSize: '0.85rem', color: '#5c6456' }}>
-          Building tree for: <strong style={{ color: '#163706' }}>{targetUser.name}</strong> ({targetUser.email})
+        <span style={{ fontSize: '0.85rem', color: '#5c6456', textAlign: 'right' }}>
+          Request:{' '}
+          <strong style={{ color: '#163706' }}>{requestOwner.name}</strong>
+          {isDrilledIn ? (
+            <>
+              {' '}
+              · Building for:{' '}
+              <strong style={{ color: '#163706' }}>{targetUser.name}</strong>
+              {focusKind === 'member' ? ' (unclaimed)' : ''}
+            </>
+          ) : null}
         </span>
+      </div>
+
+      <div
+        style={{
+          background: '#eef5e8',
+          border: '1px solid #c9dcb8',
+          borderRadius: '10px',
+          padding: '0.65rem 0.9rem',
+          fontSize: '0.82rem',
+          color: '#163706',
+        }}
+      >
+        Click any person to <strong>build their tree</strong>
+        {focusKind === 'member' ? ' (unclaimed profile — admin sub-tree)' : ''}.
+        Currently building for: <strong>{anchorLabel}</strong>
+        {selectedMember && !selectedMember.isSelf
+          ? ` · Tip: click ${selectedMember.name} again from another view to open theirs`
+          : null}
       </div>
 
       {/* Main Builder Grid: Canvas & Quick Actions */}
@@ -1037,7 +1226,9 @@ function TreeBuilderCanvasView({
               </svg>
 
               {/* Center User Node */}
-              <div
+              <button
+                type="button"
+                onClick={onSelectSelf}
                 style={{
                   position: 'absolute',
                   left: '150px',
@@ -1052,12 +1243,18 @@ function TreeBuilderCanvasView({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(22, 55, 6, 0.3)',
+                  boxShadow:
+                    selectedMemberId === 'self' || selectedMember?.isSelf
+                      ? '0 0 0 3px #fff, 0 0 0 6px #163706'
+                      : '0 4px 12px rgba(22, 55, 6, 0.3)',
                   zIndex: 2,
+                  border: 'none',
+                  cursor: 'pointer',
                 }}
+                title="Select tree owner"
               >
                 {userInitials}
-              </div>
+              </button>
 
               {/* Top: Add Parent Button */}
               <button
@@ -1180,7 +1377,12 @@ function TreeBuilderCanvasView({
                   <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#68775f', fontWeight: 700 }}>Grandparents</span>
                   <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
                     {grandparents.map((m) => (
-                      <CanvasMemberPill key={m.id} member={m} />
+                      <CanvasMemberPill
+                        key={m.id}
+                        member={m}
+                        selected={selectedMemberId === m.id}
+                        onSelect={onSelectMember}
+                      />
                     ))}
                   </div>
                 </div>
@@ -1191,7 +1393,12 @@ function TreeBuilderCanvasView({
                 <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#68775f', fontWeight: 700 }}>Parents</span>
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
                   {parents.map((m) => (
-                    <CanvasMemberPill key={m.id} member={m} />
+                    <CanvasMemberPill
+                      key={m.id}
+                      member={m}
+                      selected={selectedMemberId === m.id}
+                      onSelect={onSelectMember}
+                    />
                   ))}
                   <button
                     type="button"
@@ -1234,11 +1441,28 @@ function TreeBuilderCanvasView({
                     +
                   </button>
                   {siblings.map((m) => (
-                    <CanvasMemberPill key={m.id} member={m} />
+                    <CanvasMemberPill
+                      key={m.id}
+                      member={m}
+                      selected={selectedMemberId === m.id}
+                      onSelect={onSelectMember}
+                    />
                   ))}
-                  {selfMember ? <CanvasMemberPill member={selfMember} isSelf /> : null}
+                  {selfMember ? (
+                    <CanvasMemberPill
+                      member={selfMember}
+                      isSelf
+                      selected={selectedMemberId === 'self' || selectedMemberId === selfMember.id}
+                      onSelect={() => onSelectSelf()}
+                    />
+                  ) : null}
                   {spouses.map((m) => (
-                    <CanvasMemberPill key={m.id} member={m} />
+                    <CanvasMemberPill
+                      key={m.id}
+                      member={m}
+                      selected={selectedMemberId === m.id}
+                      onSelect={onSelectMember}
+                    />
                   ))}
                   <button
                     type="button"
@@ -1265,7 +1489,12 @@ function TreeBuilderCanvasView({
                 <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#68775f', fontWeight: 700 }}>Children</span>
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', marginTop: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   {children.map((m) => (
-                    <CanvasMemberPill key={m.id} member={m} />
+                    <CanvasMemberPill
+                      key={m.id}
+                      member={m}
+                      selected={selectedMemberId === m.id}
+                      onSelect={onSelectMember}
+                    />
                   ))}
                   <button
                     type="button"
@@ -1333,9 +1562,9 @@ function TreeBuilderCanvasView({
                   justifyContent: 'space-between',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textAlign: 'left' }}>
                   <span style={{ fontSize: '1rem' }}>👥</span>
-                  <span>Add family member</span>
+                  <span>Add relative for {anchorLabel}</span>
                 </div>
                 <span>{quickActionsOpen ? '▲' : '>'}</span>
               </button>
@@ -1510,30 +1739,52 @@ function QuickActionButton({
 function CanvasMemberPill({
   member,
   isSelf = false,
+  selected = false,
+  onSelect,
 }: {
   member: AdminTreeMember
   isSelf?: boolean
+  selected?: boolean
+  onSelect?: (member: AdminTreeMember) => void
 }) {
   const initials = getInitials(member.name)
   return (
-    <div
+    <button
+      type="button"
+      onClick={() => onSelect?.(member)}
+      title={
+        isSelf
+          ? `${member.name} (current tree)`
+          : member.claimed
+            ? `Build tree for ${member.name} (claimed account)`
+            : `Build tree for ${member.name}`
+      }
       style={{
         background: isSelf ? '#163706' : '#ffffff',
         color: isSelf ? '#ffffff' : '#163706',
-        border: isSelf ? '2px solid #163706' : '1px solid #b8caab',
+        border: selected
+          ? '2px solid #34611d'
+          : isSelf
+            ? '2px solid #163706'
+            : '1px solid #b8caab',
         borderRadius: '12px',
         padding: '0.5rem 0.85rem',
         display: 'flex',
         alignItems: 'center',
         gap: '0.55rem',
         minWidth: '130px',
-        boxShadow: '0 2px 5px rgba(0,0,0,0.05)',
+        boxShadow: selected
+          ? '0 0 0 3px rgba(52, 97, 29, 0.25)'
+          : '0 2px 5px rgba(0,0,0,0.05)',
+        cursor: 'pointer',
+        font: 'inherit',
+        textAlign: 'left',
       }}
     >
       {member.photoUrl ? (
         <img
           src={member.photoUrl}
-          alt={member.name}
+          alt=""
           style={{
             width: '32px',
             height: '32px',
@@ -1555,6 +1806,7 @@ function CanvasMemberPill({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            flexShrink: 0,
           }}
         >
           {initials}
@@ -1572,6 +1824,9 @@ function CanvasMemberPill({
           }}
         >
           {member.name}
+          {!isSelf && !member.claimed ? (
+            <span style={{ fontWeight: 600, opacity: 0.75 }}> · Unclaimed</span>
+          ) : null}
         </strong>
         <span
           style={{
@@ -1581,24 +1836,28 @@ function CanvasMemberPill({
             display: 'block',
           }}
         >
-          {member.relationship}
+          {isSelf ? 'Tree Owner' : member.relationship}
         </span>
       </div>
-    </div>
+    </button>
   )
 }
 
-/* Modal for Admin to Add Relative for User */
+/* Modal for Admin to Add Relative for the focused person */
 function AddRelativeModal({
   role,
-  targetUid,
-  targetName,
+  focusName,
+  treeOwnerUid,
+  builtForMemberId,
   onClose,
+  onCreated,
 }: {
   role: AddRoleType
-  targetUid: string
-  targetName: string
+  focusName: string
+  treeOwnerUid: string
+  builtForMemberId: string | null
   onClose: () => void
+  onCreated: () => void
 }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -1627,20 +1886,18 @@ function AddRelativeModal({
     setError(null)
 
     try {
-      await addDoc(collection(db, 'invitations'), {
-        inviterUid: targetUid,
-        inviterName: targetName,
-        inviteeName: name,
+      await adminCreateFamilyMemberForTree({
+        treeOwnerUid,
+        builtForMemberId,
+        role,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         inviteeEmail: email.trim().toLowerCase() || null,
-        role,
         parentSlot: role === 'parent' || role === 'grandparent' ? parentSlot : null,
-        memberStatus: 'living',
-        status: 'joined',
-        createdAt: serverTimestamp(),
+        parentKind: role === 'parent' ? 'biological' : null,
+        lineageSide: role === 'grandparent' ? 'paternal' : null,
       })
-      onClose()
+      onCreated()
     } catch (err: any) {
       console.warn('Error adding family member:', err)
       setError(err?.message || 'Failed to add relative.')
@@ -1679,7 +1936,7 @@ function AddRelativeModal({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
           <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#163706' }}>
-            Add {roleTitleMap[role]} for {targetName}
+            Add {roleTitleMap[role]} for {focusName}
           </h3>
           <button
             type="button"

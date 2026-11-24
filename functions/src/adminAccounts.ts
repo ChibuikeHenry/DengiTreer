@@ -141,68 +141,78 @@ async function upsertMemberUserDoc(
   )
 }
 
+async function resolveExistingUserNames(
+  uid: string,
+  authUser: UserRecord,
+  email: string,
+): Promise<{ firstName: string; lastName: string; displayName: string }> {
+  const profileSnap = await db.collection('users').doc(uid).get()
+  const profile = profileSnap.data() ?? {}
+  const firstName = String(profile.firstName ?? '').trim()
+  const lastName = String(profile.lastName ?? '').trim()
+  const fromParts = displayNameFromParts(firstName, lastName, '')
+  const displayName =
+    fromParts ||
+    String(profile.displayName ?? '').trim() ||
+    authUser.displayName?.trim() ||
+    email
+  if (firstName || lastName) {
+    return { firstName, lastName, displayName }
+  }
+  const authParts = (authUser.displayName ?? '').trim().split(/\s+/).filter(Boolean)
+  return {
+    firstName: authParts[0] ?? '',
+    lastName: authParts.slice(1).join(' '),
+    displayName,
+  }
+}
+
+/**
+ * Grant CMS dashboard access to an existing DengiTree account (looked up by email).
+ * Does not create Auth users or set passwords — the person must already have signed up.
+ */
 export const createAdminAccount = onCall(async (request) => {
   const caller = await requireManageAdmins(request.auth?.uid)
 
   const email = normalizeEmail(request.data?.email)
-  const firstName = String(request.data?.firstName ?? '').trim()
-  const lastName = String(request.data?.lastName ?? '').trim()
-  const password = String(request.data?.password ?? '')
   const permissions = parsePermissions(request.data?.permissions)
 
   if (!email || !email.includes('@')) {
     throw new HttpsError('invalid-argument', 'Enter a valid email address.')
-  }
-  if (!firstName || !lastName) {
-    throw new HttpsError('invalid-argument', 'First and last name are required.')
-  }
-  if (password.length < 8) {
-    throw new HttpsError('invalid-argument', 'Password must be at least 8 characters.')
   }
   if (permissions.length === 0) {
     throw new HttpsError('invalid-argument', 'Select at least one permission.')
   }
 
   const auth = getAuth()
-  let uid: string
-  let created = false
-
+  let existing: UserRecord
   try {
-    const existing = await auth.getUserByEmail(email)
-    uid = existing.uid
-    const existingClaims = (existing.customClaims ?? {}) as Record<string, unknown>
-    if (existingClaims.admin === true) {
-      throw new HttpsError('already-exists', 'This user is already an admin.')
-    }
-    await auth.updateUser(uid, {
-      password,
-      displayName: displayNameFromParts(firstName, lastName, email),
-      emailVerified: existing.emailVerified,
-    })
+    existing = await auth.getUserByEmail(email)
   } catch (err) {
-    if (err instanceof HttpsError) throw err
-    const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : ''
+    const code =
+      typeof err === 'object' && err && 'code' in err ? String((err as { code: string }).code) : ''
     if (code === 'auth/user-not-found') {
-      const createdUser = await auth.createUser({
-        email,
-        password,
-        displayName: displayNameFromParts(firstName, lastName, email),
-        emailVerified: false,
-      })
-      uid = createdUser.uid
-      created = true
-    } else {
-      const message = err instanceof Error ? err.message : 'Could not create admin account.'
-      throw new HttpsError('internal', message)
+      throw new HttpsError(
+        'not-found',
+        'No DengiTree account found for this email. Ask them to sign up first, then grant access.',
+      )
     }
+    const message = err instanceof Error ? err.message : 'Could not look up this email.'
+    throw new HttpsError('internal', message)
   }
+
+  const uid = existing.uid
+  const existingClaims = (existing.customClaims ?? {}) as Record<string, unknown>
+  if (existingClaims.admin === true) {
+    throw new HttpsError('already-exists', 'This user already has dashboard access.')
+  }
+
+  const { firstName, lastName, displayName } = await resolveExistingUserNames(uid, existing, email)
 
   await auth.setCustomUserClaims(uid, {
     admin: true,
     adminPermissions: permissions,
   })
-
-  const displayName = displayNameFromParts(firstName, lastName, email)
 
   await writeAdminUserDoc(uid, {
     email,
@@ -223,7 +233,8 @@ export const createAdminAccount = onCall(async (request) => {
     ok: true,
     uid,
     email,
-    created,
+    displayName,
+    created: false,
     permissions,
   }
 })

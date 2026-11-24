@@ -83,6 +83,14 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Admin-built sub-trees for unclaimed people on a host account.
+      match /memberTrees/{memberId} {
+        allow read, write: if isAdmin();
+        match /familyMembers/{relativeId} {
+          allow read, write: if isAdmin();
+        }
+      }
+
       match /familyLibrary/{photoId} {
         allow read, write: if isAdmin();
         allow read: if isAuthed() && (

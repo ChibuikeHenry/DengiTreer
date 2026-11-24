@@ -4994,8 +4994,29 @@
 }
 
 .build-tree-template-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 0.65rem 1.25rem;
   font-weight: 700;
-  color: var(--dash-brand);
+  font-size: 0.92rem;
+  line-height: 1.2;
+  text-decoration: none;
+  background: var(--dash-brand);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(27, 60, 25, 0.18);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.build-tree-template-link:hover {
+  background: #163314;
+  color: #fff;
+}
+
+.build-tree-template-link:focus-visible {
+  outline: 2px solid var(--dash-brand);
+  outline-offset: 3px;
 }
 
 .build-tree-checkout-note {

@@ -1263,6 +1263,7 @@ export {
   revokeAdminAccess,
   updateAdminPermissions,
 } from './adminAccounts'
+export { adminCreateFamilyMemberForTree } from './adminTreeBuild'
 export { untagSelfFromFamilyLibraryPhoto } from './familyLibraryUntag'
 export { initializePremiumPayment, verifyPremiumPayment } from './premiumPayments'
 export {
