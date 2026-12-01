@@ -138,6 +138,8 @@ export default function SettingsPage() {
   const [phone, setPhone] = useState('')
   const [photoURL, setPhotoURL] = useState<string | null>(null)
   const [profilePrivacy, setProfilePrivacy] = useState<MemberPrivacy>('family_members')
+  const [chatEnabled, setChatEnabled] = useState(true)
+  const [chatPrefError, setChatPrefError] = useState('')
   const [privacyOpen, setPrivacyOpen] = useState(false)
 
   const [savingProfile, setSavingProfile] = useState(false)
@@ -176,6 +178,7 @@ export default function SettingsPage() {
       setProfilePrivacy(
         parseMemberPrivacy(profile.profilePrivacy ?? profile.defaultMemberPrivacy),
       )
+      setChatEnabled(profile.chatEnabled !== false)
       setLoading(false)
     })()
 
@@ -496,6 +499,51 @@ export default function SettingsPage() {
                 </button>
               </div>
             </form>
+          </section>
+
+          {/* Messaging */}
+          <section className="user-settings-card">
+            <header className="user-settings-card-head">
+              <span className="user-settings-card-icon">
+                <SettingsIcon kind="bell" />
+              </span>
+              <div>
+                <h2>Chat Status</h2>
+                <p>Turn chat on or off for your DengiTree account.</p>
+              </div>
+            </header>
+
+            <ul className="user-settings-notif-list">
+              <li>
+                <div className="user-settings-notif-copy">
+                  <span className="user-settings-notif-icon" aria-hidden="true">
+                    <SettingsIcon kind="bell" />
+                  </span>
+                  <div>
+                    <strong>Chat Status</strong>
+                    <span>
+                      {chatEnabled
+                        ? 'Chat is enabled. Family members can message you on DengiTree.'
+                        : 'Chat is disabled. You will not be able to chat with your family member on DengiTree.'}
+                    </span>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Chat Status"
+                  checked={chatEnabled}
+                  onChange={(next) => {
+                    setChatEnabled(next)
+                    setChatPrefError('')
+                    if (!user) return
+                    void saveUserProfile(user.uid, { chatEnabled: next }).catch(() => {
+                      setChatEnabled(!next)
+                      setChatPrefError('Could not save chat setting.')
+                    })
+                  }}
+                />
+              </li>
+            </ul>
+            {chatPrefError ? <p className="user-settings-error">{chatPrefError}</p> : null}
           </section>
 
           {/* Notification Preferences */}

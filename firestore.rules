@@ -193,5 +193,61 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+
+    // Direct chats between authenticated family members.
+    // Chat ids are deterministic: sortedUidA_sortedUidB
+    function isDirectChatIdForMe(chatId) {
+      return chatId.matches('^' + request.auth.uid + '_.+')
+        || chatId.matches('.+_' + request.auth.uid + '$');
+    }
+
+    match /chats/{chatId} {
+      allow read, write: if isAdmin();
+
+      // Allow probing a missing direct-chat doc so clients can create it.
+      allow get: if isAuthed() && (
+        (resource == null && isDirectChatIdForMe(chatId))
+        || (resource != null && request.auth.uid in resource.data.participantIds)
+      );
+
+      allow list: if isAuthed()
+        && resource != null
+        && request.auth.uid in resource.data.participantIds;
+
+      allow create: if isAuthed()
+        && isDirectChatIdForMe(chatId)
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() == 2
+        && request.auth.uid in request.resource.data.participantIds
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.participantNames is map
+        && request.resource.data.lastMessage is string;
+
+      allow update: if isAuthed()
+        && resource != null
+        && request.auth.uid in resource.data.participantIds
+        && request.resource.data.participantIds == resource.data.participantIds
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['participantNames', 'lastMessage', 'lastMessageAt', 'updatedAt']);
+
+      match /messages/{messageId} {
+        allow read, write: if isAdmin();
+
+        allow read: if isAuthed()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+
+        allow create: if isAuthed()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt']);
+
+        allow update, delete: if false;
+      }
+    }
   }
 }

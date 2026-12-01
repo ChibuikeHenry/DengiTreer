@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import AboutUsPage from './pages/AboutUsPage'
@@ -10,6 +10,7 @@ import SignupPage from './pages/SignupPage'
 import DiscoveriesPage from './pages/DiscoveriesPage'
 import JoinInvitePage from './pages/JoinInvitePage'
 import ClaimedMemberProfilePage from './pages/ClaimedMemberProfilePage'
+import ChatPage from './pages/ChatPage'
 import FamilyTreePage from './pages/FamilyTreePage'
 import HomePage, { HomeDashboard } from './pages/HomePage'
 import InvitationsPage from './pages/InvitationsPage'
@@ -31,6 +32,14 @@ import {
   MergeViewFamilyPage,
 } from './pages/mergeFlow/MergeFlowPages'
 import './auth.css'
+
+function LegacyMessagesRedirect() {
+  const { chatId } = useParams<{ chatId?: string }>()
+  if (chatId) {
+    return <Navigate to={`/home/chat/${encodeURIComponent(chatId)}`} replace />
+  }
+  return <Navigate to="/home/chat" replace />
+}
 
 export default function App() {
   return (
@@ -58,6 +67,10 @@ export default function App() {
             <Route path="tree" element={<FamilyTreePage />} />
             <Route path="member/:memberId" element={<ClaimedMemberProfilePage />} />
             <Route path="people" element={<PeoplePage />} />
+            <Route path="chat" element={<ChatPage />} />
+            <Route path="chat/:chatId" element={<ChatPage />} />
+            <Route path="messages" element={<LegacyMessagesRedirect />} />
+            <Route path="messages/:chatId" element={<LegacyMessagesRedirect />} />
             <Route path="invitations" element={<InvitationsPage />} />
             <Route path="discoveries" element={<DiscoveriesPage />} />
             <Route path="manage" element={<ManageTreesPage />} />

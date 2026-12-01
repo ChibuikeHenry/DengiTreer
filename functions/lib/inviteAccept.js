@@ -4,6 +4,7 @@ exports.buildClaimUserPatch = buildClaimUserPatch;
 exports.completeInvitationAccept = completeInvitationAccept;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
+const familyGroupChat_1 = require("./familyGroupChat");
 function db() {
     return (0, firestore_1.getFirestore)();
 }
@@ -123,6 +124,12 @@ async function completeInvitationAccept(options) {
             });
         }
     });
+    try {
+        await (0, familyGroupChat_1.ensureFamilyGroupChatForJoinedUser)(options.joinedUid);
+    }
+    catch (err) {
+        console.error('ensureFamilyGroupChatForJoinedUser failed', err);
+    }
     return role;
 }
 //# sourceMappingURL=inviteAccept.js.map

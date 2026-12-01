@@ -1,11 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminCreateFamilyMemberForTree = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
+exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureMyFamilyGroupChat = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminCreateFamilyMemberForTree = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
 const crypto_1 = require("crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const app_1 = require("firebase-admin/app");
 const https_1 = require("firebase-functions/v2/https");
 const v2_1 = require("firebase-functions/v2");
+const familyGroupChat_1 = require("./familyGroupChat");
 const inviteAccept_1 = require("./inviteAccept");
 const treeMerge_1 = require("./treeMerge");
 (0, app_1.initializeApp)();
@@ -906,6 +907,12 @@ exports.claimPendingInvitationsForEmail = (0, https_1.onCall)(async (request) =>
             }), { merge: true });
         });
     }
+    try {
+        await (0, familyGroupChat_1.ensureFamilyGroupChatForJoinedUser)(joinedUid);
+    }
+    catch (err) {
+        console.error('ensureFamilyGroupChatForJoinedUser after claim failed', err);
+    }
     return { claimedCount: count };
 });
 exports.updateFamilyMemberPrivacy = (0, https_1.onCall)(async (request) => {
@@ -993,6 +1000,8 @@ Object.defineProperty(exports, "verifyTreeBuildPayment", { enumerable: true, get
 var treePublicShare_1 = require("./treePublicShare");
 Object.defineProperty(exports, "disableTreeShareLink", { enumerable: true, get: function () { return treePublicShare_1.disableTreeShareLink; } });
 Object.defineProperty(exports, "ensureTreeShareLink", { enumerable: true, get: function () { return treePublicShare_1.ensureTreeShareLink; } });
+var familyGroupChat_2 = require("./familyGroupChat");
+Object.defineProperty(exports, "ensureMyFamilyGroupChat", { enumerable: true, get: function () { return familyGroupChat_2.ensureMyFamilyGroupChat; } });
 var treeMerge_2 = require("./treeMerge");
 Object.defineProperty(exports, "acceptTreeMerge", { enumerable: true, get: function () { return treeMerge_2.acceptTreeMerge; } });
 Object.defineProperty(exports, "checkInviteeEmailForMerge", { enumerable: true, get: function () { return treeMerge_2.checkInviteeEmailForMerge; } });

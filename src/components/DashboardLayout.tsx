@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode, type SVGProps } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
+import { isChatEnabled, profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
 import DashboardTreeSearch from './DashboardTreeSearch'
 import ProfileAvatar from './ProfileAvatar'
 
@@ -50,6 +50,11 @@ export const DashIcons = {
     <svg {...iconProps(p)}>
       <rect x="2" y="4" width="20" height="16" rx="2" />
       <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+    </svg>
+  ),
+  chat: (p: IconProps = {}) => (
+    <svg {...iconProps(p)}>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
     </svg>
   ),
   leaf: (p: IconProps = {}) => (
@@ -177,6 +182,7 @@ const navItems = [
   },
   { to: '/home/profile', label: 'Profile', icon: DashIcons.user },
   { to: '/home/settings', label: 'Settings', icon: DashIcons.settings },
+  { to: '/home/chat', label: 'Chat', icon: DashIcons.chat, chatOnly: true },
 ] as const
 
 type DashboardLayoutProps = {
@@ -201,13 +207,18 @@ export default function DashboardLayout({
   const [displayName, setDisplayName] = useState('Member')
   const [headerPhotoURL, setHeaderPhotoURL] = useState<string | null>(null)
   const [headerGender, setHeaderGender] = useState<string | null>(null)
+  const [chatEnabled, setChatEnabled] = useState(true)
   const firstName = displayName.split(' ')[0] || 'Member'
+  const visibleNavItems = navItems.filter(
+    (item) => !('chatOnly' in item && item.chatOnly) || chatEnabled,
+  )
 
   useEffect(() => {
     if (!user) {
       setDisplayName('Member')
       setHeaderPhotoURL(null)
       setHeaderGender(null)
+      setChatEnabled(true)
       return
     }
     let cancelled = false
@@ -218,6 +229,7 @@ export default function DashboardLayout({
       setDisplayName(name)
       setHeaderPhotoURL(user.photoURL ?? profile.photoURL ?? null)
       setHeaderGender(profile.gender ?? null)
+      setChatEnabled(isChatEnabled(profile))
     })()
     return () => {
       cancelled = true
@@ -247,7 +259,7 @@ export default function DashboardLayout({
         </div>
 
         <nav className="dash-nav">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import FamilyLibraryTaggedPhotos from '../components/FamilyLibraryTaggedPhotos'
 import ProfileAvatar from '../components/ProfileAvatar'
 import { useAuth } from '../context/AuthContext'
 import { formatBioForDisplay } from '../lib/bio'
+import { getOrCreateDirectChat } from '../lib/chat'
 import {
   avatarGenderToneForMember,
   buildTreeAvatarViewer,
@@ -14,6 +15,7 @@ import {
   type TreeMember,
 } from '../lib/familyTreeMembers'
 import { formatDisplayDate } from '../lib/lifeDates'
+import { getCallableErrorMessage } from '../lib/invitations'
 import { memberPrivacyScopeLabel } from '../lib/memberPrivacy'
 import { isClaimedTreeMember } from '../lib/profileClaim'
 import { resolveExploreAccess } from '../lib/treeExplore'
@@ -31,6 +33,7 @@ function FieldIcon({ children }: { children: ReactNode }) {
 export default function ClaimedMemberProfilePage() {
   const { memberId } = useParams<{ memberId: string }>()
   const location = useLocation()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const treeOwnerUid =
     (location.state as { treeOwnerUid?: string } | null)?.treeOwnerUid?.trim() ||
@@ -49,6 +52,8 @@ export default function ClaimedMemberProfilePage() {
   const [canExplore, setCanExplore] = useState(false)
   const [exploreRootUid, setExploreRootUid] = useState<string | null>(null)
   const [treeOwnerProfile, setTreeOwnerProfile] = useState<UserProfile | null>(null)
+  const [startingChat, setStartingChat] = useState(false)
+  const [chatError, setChatError] = useState('')
 
   useEffect(() => {
     if (!treeOwnerUid) {
@@ -170,6 +175,34 @@ export default function ClaimedMemberProfilePage() {
   const bio = formatBioForDisplay(member.bio)
   const genderTone = avatarGenderToneForMember(member, avatarViewer)
   const claimed = isClaimedTreeMember(member)
+  const peerUid = member.joinedUid?.trim() || null
+  const canChat = Boolean(
+    claimed &&
+      peerUid &&
+      user?.uid &&
+      peerUid !== user.uid &&
+      member.chatEnabled !== false,
+  )
+
+  async function handleStartChat() {
+    if (!user?.uid || !peerUid || !member || startingChat) return
+    const peerName = member.displayName
+    setChatError('')
+    setStartingChat(true)
+    try {
+      const chatId = await getOrCreateDirectChat({
+        myUid: user.uid,
+        peerUid,
+        myName: viewerName,
+        peerName,
+      })
+      navigate(`/home/chat/${encodeURIComponent(chatId)}`)
+    } catch (err) {
+      setChatError(getCallableErrorMessage(err))
+    } finally {
+      setStartingChat(false)
+    }
+  }
 
   /* async function handleRemoveFromTree() {
     if (!member || _removing) return
@@ -255,26 +288,43 @@ export default function ClaimedMemberProfilePage() {
             </li>
           </ul>
 
-          {canExplore && exploreRootUid ? (
-            <Link
-              to={`/home/tree?explore=${encodeURIComponent(exploreRootUid)}`}
-              className="claimed-explore-link"
-            >
-              Explore their family tree
-            </Link>
-          ) : null}
         </section>
 
         <section className="claimed-card claimed-card-about">
-          <h2>About {member.displayName.split(/\s+/)[0] ?? member.displayName}</h2>
+          <h2>About {member.displayName}</h2>
           <div className="claimed-about-box">
             <p>{bio}</p>
           </div>
-          <p className="claimed-readonly-note">
-            {claimed
-              ? `This profile is managed by ${member.displayName.split(/\s+/)[0] ?? 'them'}. You can view details but not edit a claimed account.`
-              : 'This person is on your tree through extended family. You can view their details here but cannot edit them.'}
-          </p>
+          {canChat || (canExplore && exploreRootUid) ? (
+            <div className="claimed-about-actions">
+              {canChat ? (
+                <button
+                  type="button"
+                  className="claimed-chat-btn"
+                  disabled={startingChat}
+                  onClick={() => void handleStartChat()}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                  {startingChat ? 'Opening…' : 'Chat'}
+                </button>
+              ) : null}
+              {canExplore && exploreRootUid ? (
+                <Link
+                  to={`/home/tree?explore=${encodeURIComponent(exploreRootUid)}`}
+                  className="claimed-explore-btn"
+                >
+                  Explore Family Tree
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+          {chatError ? (
+            <p className="modal-form-error" role="alert">
+              {chatError}
+            </p>
+          ) : null}
         </section>
       </div>
 

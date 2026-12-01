@@ -94,6 +94,7 @@ export function publicMembersToTreeMembers(members: PublicTreeMemberPayload[]): 
       inviteStatus: 'joined',
       joinedUid: null,
       profileClaimed: false,
+      chatEnabled: false,
       inviterCanEdit: false,
       inviterCanRemove: false,
       privacy: DEFAULT_MEMBER_PRIVACY as MemberPrivacy,

@@ -34,6 +34,8 @@ export type TreeMember = {
   inviteStatus: 'pending' | 'joined' | 'declined'
   joinedUid: string | null
   profileClaimed: boolean
+  /** From claimed user profile; default true when unknown. */
+  chatEnabled: boolean
   inviterCanEdit: boolean
   inviterCanRemove: boolean
   privacy: MemberPrivacy
@@ -135,6 +137,7 @@ export function mapInvitationToTreeMember(record: InvitationRecord): TreeMember 
     inviteStatus: record.status,
     joinedUid: record.joinedUid,
     profileClaimed: claimed,
+    chatEnabled: true,
     inviterCanEdit: canInviterEditInvitation(record),
     inviterCanRemove: canInviterRemoveFromTree(record),
     privacy: record.privacy,
@@ -209,6 +212,7 @@ async function enrichClaimedMember(member: TreeMember): Promise<TreeMember> {
       privacy: profile.profilePrivacy
         ? parseMemberPrivacy(profile.profilePrivacy)
         : member.privacy,
+      chatEnabled: profile.chatEnabled !== false,
       dateOfBirth: profile.dateOfBirth?.trim() || member.dateOfBirth,
       gender: profile.gender ?? member.gender,
     }
@@ -416,6 +420,7 @@ export function subscribeTreeMembers(
           joinedUid: invitedByUid,
           gender: inviterProfile.gender ?? null,
           profileClaimed: true,
+          chatEnabled: inviterProfile.chatEnabled !== false,
           inviterCanEdit: false,
           inviterCanRemove: false,
           privacy: inviterProfile.profilePrivacy

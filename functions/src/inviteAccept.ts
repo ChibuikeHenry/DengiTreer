@@ -1,5 +1,6 @@
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
+import { ensureFamilyGroupChatForJoinedUser } from './familyGroupChat'
 
 function db() {
   return getFirestore()
@@ -168,6 +169,12 @@ export async function completeInvitationAccept(options: {
       })
     }
   })
+
+  try {
+    await ensureFamilyGroupChatForJoinedUser(options.joinedUid)
+  } catch (err) {
+    console.error('ensureFamilyGroupChatForJoinedUser failed', err)
+  }
 
   return role
 }

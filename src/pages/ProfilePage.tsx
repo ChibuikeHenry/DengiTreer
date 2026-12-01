@@ -44,6 +44,7 @@ export default function ProfilePage() {
   const [photoURL, setPhotoURL] = useState<string | null>(null)
   const [bio, setBio] = useState('')
   const [profilePrivacy, setProfilePrivacy] = useState<MemberPrivacy>('family_members')
+  const [chatEnabled, setChatEnabled] = useState(true)
   const [fatherId, setFatherId] = useState('')
   const [motherId, setMotherId] = useState('')
   const [invitedByUid, setInvitedByUid] = useState<string | null>(null)
@@ -73,6 +74,7 @@ export default function ProfilePage() {
       setProfilePrivacy(
         parseMemberPrivacy(profile.profilePrivacy ?? profile.defaultMemberPrivacy),
       )
+      setChatEnabled(profile.chatEnabled !== false)
       setFatherId(profile.treeFatherMemberId ?? '')
       setMotherId(profile.treeMotherMemberId ?? '')
       const inviter = profile.invitedByUid?.trim() || null
@@ -141,6 +143,7 @@ export default function ProfilePage() {
         dateOfBirth: dob.trim(),
         bio: bio.trim(),
         profilePrivacy,
+        chatEnabled,
         treeFatherMemberId: fatherId,
         treeMotherMemberId: motherId,
       })
@@ -251,20 +254,44 @@ export default function ProfilePage() {
             </section>
 
             <section className="profile-section">
-              <h2>Contact &amp; photo</h2>
-              <ContactFields
-                phone={phone}
-                email={email}
-                onPhone={setPhone}
-                onEmail={setEmail}
-                emailReadOnly
-                photoPreviewUrl={photo.previewUrl ?? photoURL}
-                onPhotoSelect={photo.selectFile}
-                photoError={photo.error}
-              />
-              <p className="field-hint">
-                Email comes from your sign-in account and can&apos;t be changed here.
-              </p>
+              <h2>Contact, photo &amp; visibility</h2>
+              <div className="profile-contact-chat-grid">
+                <div>
+                  <ContactFields
+                    phone={phone}
+                    email={email}
+                    onPhone={setPhone}
+                    onEmail={setEmail}
+                    emailReadOnly
+                    photoPreviewUrl={photo.previewUrl ?? photoURL}
+                    onPhotoSelect={photo.selectFile}
+                    photoError={photo.error}
+                  />
+                  <p className="field-hint">
+                    Email comes from your sign-in account and can&apos;t be changed here.
+                  </p>
+                </div>
+                <aside className="profile-chat-status-card">
+                  <div className="profile-chat-status-head">
+                    <span>Chat Status</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={chatEnabled}
+                      aria-label="Chat Status"
+                      className={`user-settings-switch${chatEnabled ? ' is-on' : ''}`}
+                      onClick={() => setChatEnabled((prev) => !prev)}
+                    >
+                      <span className="user-settings-switch-knob" />
+                    </button>
+                  </div>
+                  <p>
+                    {chatEnabled
+                      ? 'Chat is enabled. Family members can message you on DengiTree.'
+                      : 'Chat is disabled. You will not be able to chat with your family member on DengiTree.'}
+                  </p>
+                </aside>
+              </div>
             </section>
 
             <section className="profile-section">

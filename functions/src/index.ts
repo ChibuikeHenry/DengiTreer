@@ -3,6 +3,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { initializeApp } from 'firebase-admin/app'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { setGlobalOptions } from 'firebase-functions/v2'
+import { ensureFamilyGroupChatForJoinedUser } from './familyGroupChat'
 import { buildClaimUserPatch, completeInvitationAccept } from './inviteAccept'
 import { offerTreeMergeForInvitation } from './treeMerge'
 
@@ -1171,6 +1172,12 @@ export const claimPendingInvitationsForEmail = onCall(async (request) => {
     })
   }
 
+  try {
+    await ensureFamilyGroupChatForJoinedUser(joinedUid)
+  } catch (err) {
+    console.error('ensureFamilyGroupChatForJoinedUser after claim failed', err)
+  }
+
   return { claimedCount: count }
 })
 
@@ -1271,6 +1278,7 @@ export {
   verifyTreeBuildPayment,
 } from './treeBuildService'
 export { disableTreeShareLink, ensureTreeShareLink } from './treePublicShare'
+export { ensureMyFamilyGroupChat } from './familyGroupChat'
 export {
   acceptTreeMerge,
   checkInviteeEmailForMerge,

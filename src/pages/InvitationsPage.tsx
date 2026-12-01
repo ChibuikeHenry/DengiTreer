@@ -589,6 +589,7 @@ export default function InvitationsPage() {
                         inviteStatus: item.status,
                         joinedUid: item.joinedUid,
                         profileClaimed: isProfileClaimed(item),
+                        chatEnabled: true,
                         inviterCanEdit: canInviterEditInvitation(item),
                         inviterCanRemove: canInviterRemoveFromTree(item),
                         privacy: item.privacy,

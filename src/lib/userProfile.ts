@@ -14,12 +14,18 @@ export type UserProfile = {
   bio?: string
   profilePrivacy?: MemberPrivacy
   defaultMemberPrivacy?: MemberPrivacy
+  /** When false, others cannot start a chat from this user's profile. Default true. */
+  chatEnabled?: boolean
   treeFatherMemberId?: string
   treeMotherMemberId?: string
   invitedByUid?: string
   familyRole?: string
   claimedInviteToken?: string
   inviteToken?: string
+}
+
+export function isChatEnabled(profile: Pick<UserProfile, 'chatEnabled'> | null | undefined) {
+  return profile?.chatEnabled !== false
 }
 
 export function parseDisplayName(displayName: string | null | undefined): {
@@ -128,6 +134,7 @@ export async function saveUserProfile(
   if (profile.defaultMemberPrivacy !== undefined) {
     payload.defaultMemberPrivacy = profile.defaultMemberPrivacy
   }
+  if (profile.chatEnabled !== undefined) payload.chatEnabled = profile.chatEnabled
   if (profile.treeFatherMemberId !== undefined) {
     const id = profile.treeFatherMemberId?.trim()
     payload.treeFatherMemberId = id || null
@@ -161,6 +168,7 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
     defaultMemberPrivacy: data.defaultMemberPrivacy
       ? parseMemberPrivacy(data.defaultMemberPrivacy)
       : undefined,
+    chatEnabled: data.chatEnabled === false ? false : true,
     treeFatherMemberId: data.treeFatherMemberId
       ? String(data.treeFatherMemberId)
       : undefined,
@@ -199,6 +207,7 @@ export async function resolveUserProfileForForm(user: {
       bio: stored.bio,
       profilePrivacy: stored.profilePrivacy,
       defaultMemberPrivacy: stored.defaultMemberPrivacy,
+      chatEnabled: stored.chatEnabled !== false,
       treeFatherMemberId: stored.treeFatherMemberId,
       treeMotherMemberId: stored.treeMotherMemberId,
       invitedByUid: stored.invitedByUid,
