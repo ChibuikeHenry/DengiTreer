@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -15,6 +16,18 @@ import {
 } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from './firebase'
+import { fetchUserProfile, isChatEnabled } from './userProfile'
+
+async function assertUserCanChat(uid: string, as: 'you' | 'them' = 'you') {
+  const profile = await fetchUserProfile(uid)
+  if (!isChatEnabled(profile)) {
+    throw new Error(
+      as === 'you'
+        ? 'Chat is turned off in your profile. Turn Chat Status on to send or receive messages.'
+        : 'This person has chat turned off, so they cannot send or receive messages.',
+    )
+  }
+}
 
 export type ChatType = 'direct' | 'family'
 
@@ -99,6 +112,27 @@ export function participantDisplayName(
   return chat.participantNames[senderId]?.trim() || fallback
 }
 
+/** First direct conversation: only one outbound message until the other person replies. */
+export function isAwaitingPeerFirstReply(
+  messages: Pick<ChatMessage, 'senderId'>[],
+  myUid: string,
+) {
+  const uid = myUid.trim()
+  if (!uid || messages.length === 0) return false
+  let mine = 0
+  let theirs = 0
+  for (const message of messages) {
+    if (message.senderId === uid) mine += 1
+    else if (message.senderId) theirs += 1
+  }
+  return mine >= 1 && theirs === 0
+}
+
+export function awaitingFirstReplyMessage(peerName: string) {
+  const name = peerName.trim() || 'them'
+  return `You can't send another message until ${name} replies to your first message.`
+}
+
 export async function getOrCreateDirectChat(options: {
   myUid: string
   peerUid: string
@@ -109,6 +143,9 @@ export async function getOrCreateDirectChat(options: {
   const peerUid = options.peerUid.trim()
   if (!myUid || !peerUid) throw new Error('Both people are required to start a chat.')
   if (myUid === peerUid) throw new Error('You cannot start a chat with yourself.')
+
+  await assertUserCanChat(myUid, 'you')
+  await assertUserCanChat(peerUid, 'them')
 
   const chatId = directChatId(myUid, peerUid)
   const ref = doc(db, 'chats', chatId)
@@ -162,7 +199,44 @@ export async function sendChatMessage(chatId: string, senderId: string, text: st
   if (!trimmed) throw new Error('Type a message first.')
   if (trimmed.length > 2000) throw new Error('Chats can be up to 2,000 characters.')
 
+  await assertUserCanChat(senderId, 'you')
+
   const chatRef = doc(db, 'chats', chatId)
+  const chatSnap = await getDoc(chatRef)
+  if (!chatSnap.exists()) throw new Error('This chat was not found.')
+
+  const data = chatSnap.data() as Record<string, unknown>
+  const type: ChatType =
+    data.type === 'family' || chatId.startsWith('family_') ? 'family' : 'direct'
+  const participantIds = Array.isArray(data.participantIds)
+    ? data.participantIds.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
+    : []
+
+  if (!participantIds.includes(senderId)) {
+    throw new Error('You do not have access to this chat.')
+  }
+
+  // Direct chats: both people must have Chat Status on to send or receive.
+  if (type === 'direct') {
+    const peerUid = participantIds.find((id) => id !== senderId)
+    if (peerUid) await assertUserCanChat(peerUid, 'them')
+
+    const existing = await getDocs(
+      query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc')),
+    )
+    const prior = existing.docs.map((d) => {
+      const row = d.data() as Record<string, unknown>
+      return { senderId: typeof row.senderId === 'string' ? row.senderId : '' }
+    })
+    if (isAwaitingPeerFirstReply(prior, senderId)) {
+      const names = asStringMap(data.participantNames)
+      const peerName = (peerUid && names[peerUid]) || 'them'
+      throw new Error(
+        `Waiting for a response. ${awaitingFirstReplyMessage(peerName)}`,
+      )
+    }
+  }
+
   await addDoc(collection(db, 'chats', chatId, 'messages'), {
     text: trimmed,
     senderId,

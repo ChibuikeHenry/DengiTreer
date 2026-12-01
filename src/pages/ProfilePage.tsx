@@ -287,8 +287,8 @@ export default function ProfilePage() {
                   </div>
                   <p>
                     {chatEnabled
-                      ? 'Chat is enabled. Family members can message you on DengiTree.'
-                      : 'Chat is disabled. You will not be able to chat with your family member on DengiTree.'}
+                      ? 'Chat is enabled. You can send and receive messages with family on DengiTree.'
+                      : 'Chat is disabled. You cannot send or receive messages until you turn Chat Status back on.'}
                   </p>
                 </aside>
               </div>
