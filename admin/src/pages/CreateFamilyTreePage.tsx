@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   collection,
   onSnapshot,
@@ -1843,6 +1843,36 @@ function CanvasMemberPill({
   )
 }
 
+const fieldLabelStyle: CSSProperties = {
+  display: 'block',
+  fontSize: '0.78rem',
+  fontWeight: 700,
+  color: '#163706',
+  marginBottom: '0.25rem',
+}
+
+const fieldInputStyle: CSSProperties = {
+  width: '100%',
+  padding: '0.55rem 0.75rem',
+  borderRadius: '8px',
+  border: '1px solid #c8d2c2',
+  fontSize: '0.85rem',
+  background: '#fff',
+  boxSizing: 'border-box',
+}
+
+const sectionTitleStyle: CSSProperties = {
+  margin: '0 0 0.55rem',
+  fontSize: '0.82rem',
+  fontWeight: 800,
+  color: '#163706',
+  letterSpacing: '0.01em',
+}
+
+function todayIsoDate() {
+  return new Date().toISOString().slice(0, 10)
+}
+
 /* Modal for Admin to Add Relative for the focused person */
 function AddRelativeModal({
   role,
@@ -1860,9 +1890,23 @@ function AddRelativeModal({
   onCreated: () => void
 }) {
   const [firstName, setFirstName] = useState('')
+  const [middleName, setMiddleName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [dob, setDob] = useState('')
+  const [dateOfDeath, setDateOfDeath] = useState('')
+  const [gender, setGender] = useState('')
+  const [status, setStatus] = useState<'living' | 'deceased'>('living')
+  const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
-  const [parentSlot, setParentSlot] = useState<'father' | 'mother'>('father')
+  const [bio, setBio] = useState('')
+  const [occupation, setOccupation] = useState('')
+  const [educationLevel, setEducationLevel] = useState('')
+  const [maritalStatus, setMaritalStatus] = useState('')
+  const [anniversaryDate, setAnniversaryDate] = useState('')
+  const [parentSlot, setParentSlot] = useState<'father' | 'mother' | 'unknown'>('father')
+  const [parentKind, setParentKind] = useState<'biological' | 'step' | 'adoptive'>('biological')
+  const [lineageSide, setLineageSide] = useState<'paternal' | 'maternal'>('paternal')
+  const [siblingRelationship, setSiblingRelationship] = useState('brother')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1874,11 +1918,17 @@ function AddRelativeModal({
     child: 'Child',
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  const today = todayIsoDate()
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ')
+    const name = [firstName.trim(), middleName.trim(), lastName.trim()].filter(Boolean).join(' ')
     if (!name) {
       setError('Please enter a name.')
+      return
+    }
+    if (!gender.trim() && role !== 'parent' && role !== 'sibling') {
+      setError('Please select a gender.')
       return
     }
 
@@ -1891,16 +1941,28 @@ function AddRelativeModal({
         builtForMemberId,
         role,
         firstName: firstName.trim(),
+        middleName: middleName.trim(),
         lastName: lastName.trim(),
         inviteeEmail: email.trim().toLowerCase() || null,
+        phone: phone.trim() || null,
+        memberStatus: status,
+        gender: gender.trim() || null,
+        bio: bio.trim() || null,
+        dateOfBirth: dob.trim() || null,
+        dateOfDeath: status === 'deceased' ? dateOfDeath.trim() || null : null,
+        occupation: occupation.trim() || null,
+        educationLevel: educationLevel.trim() || null,
+        maritalStatus: role === 'spouse' ? maritalStatus.trim() || null : null,
+        anniversaryDate: role === 'spouse' ? anniversaryDate.trim() || null : null,
         parentSlot: role === 'parent' || role === 'grandparent' ? parentSlot : null,
-        parentKind: role === 'parent' ? 'biological' : null,
-        lineageSide: role === 'grandparent' ? 'paternal' : null,
+        parentKind: role === 'parent' ? parentKind : null,
+        lineageSide: role === 'grandparent' ? lineageSide : null,
+        siblingRelationship: role === 'sibling' ? siblingRelationship : null,
       })
       onCreated()
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Error adding family member:', err)
-      setError(err?.message || 'Failed to add relative.')
+      setError(err instanceof Error ? err.message : 'Failed to add relative.')
     } finally {
       setSubmitting(false)
     }
@@ -1927,17 +1989,24 @@ function AddRelativeModal({
         style={{
           background: '#ffffff',
           width: '100%',
-          maxWidth: '480px',
+          maxWidth: '640px',
+          maxHeight: '90vh',
+          overflow: 'auto',
           borderRadius: '16px',
           padding: '1.5rem',
           boxShadow: '0 20px 40px rgba(0,0,0,0.25)',
           border: '1px solid #c9dcb8',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#163706' }}>
-            Add {roleTitleMap[role]} for {focusName}
-          </h3>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#163706' }}>
+              Add {roleTitleMap[role]} for {focusName}
+            </h3>
+            <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
+              Fill the same details users enter when adding a family member. You can edit later.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -1950,6 +2019,7 @@ function AddRelativeModal({
               cursor: 'pointer',
               fontWeight: 700,
               color: '#163706',
+              flexShrink: 0,
             }}
           >
             ✕
@@ -1971,89 +2041,332 @@ function AddRelativeModal({
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#163706', marginBottom: '0.25rem' }}>
-              First Name *
-            </label>
-            <input
-              type="text"
-              required
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              placeholder="e.g. Mary"
-              style={{
-                width: '100%',
-                padding: '0.55rem 0.75rem',
-                borderRadius: '8px',
-                border: '1px solid #c8d2c2',
-                fontSize: '0.85rem',
-              }}
-            />
-          </div>
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+          <section>
+            <h4 style={sectionTitleStyle}>1. Personal Information</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.65rem' }}>
+              <div>
+                <label style={fieldLabelStyle}>First Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="Enter first name"
+                  style={fieldInputStyle}
+                />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Middle Name</label>
+                <input
+                  type="text"
+                  value={middleName}
+                  onChange={(e) => setMiddleName(e.target.value)}
+                  placeholder="Enter middle name"
+                  style={fieldInputStyle}
+                />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Last Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Enter last name"
+                  style={fieldInputStyle}
+                />
+              </div>
+            </div>
 
-          <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#163706', marginBottom: '0.25rem' }}>
-              Last Name
-            </label>
-            <input
-              type="text"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              placeholder="e.g. Achoromadu"
+            <div
               style={{
-                width: '100%',
-                padding: '0.55rem 0.75rem',
-                borderRadius: '8px',
-                border: '1px solid #c8d2c2',
-                fontSize: '0.85rem',
+                display: 'grid',
+                gridTemplateColumns: status === 'deceased' ? '1fr 1fr 1fr auto' : '1fr 1fr auto',
+                gap: '0.65rem',
+                marginTop: '0.65rem',
+                alignItems: 'end',
               }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#163706', marginBottom: '0.25rem' }}>
-              Email Address (Optional)
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="relative@example.com"
-              style={{
-                width: '100%',
-                padding: '0.55rem 0.75rem',
-                borderRadius: '8px',
-                border: '1px solid #c8d2c2',
-                fontSize: '0.85rem',
-              }}
-            />
-          </div>
-
-          {role === 'parent' || role === 'grandparent' ? (
-            <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#163706', marginBottom: '0.25rem' }}>
-                Relationship Slot
-              </label>
-              <select
-                value={parentSlot}
-                onChange={(e) => setParentSlot(e.target.value as any)}
+            >
+              <div>
+                <label style={fieldLabelStyle}>Date of Birth</label>
+                <input
+                  type="date"
+                  value={dob}
+                  max={today}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setDob(val && val > today ? today : val)
+                  }}
+                  style={fieldInputStyle}
+                />
+              </div>
+              {status === 'deceased' ? (
+                <div>
+                  <label style={fieldLabelStyle}>Date of Death</label>
+                  <input
+                    type="date"
+                    value={dateOfDeath}
+                    min={dob || undefined}
+                    max={today}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setDateOfDeath(val && val > today ? today : val)
+                    }}
+                    style={fieldInputStyle}
+                  />
+                </div>
+              ) : null}
+              <div>
+                <label style={fieldLabelStyle}>Gender *</label>
+                <select
+                  required={role !== 'parent' && role !== 'sibling'}
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                  style={fieldInputStyle}
+                >
+                  <option value="">Select gender</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <fieldset
                 style={{
-                  width: '100%',
-                  padding: '0.55rem 0.75rem',
-                  borderRadius: '8px',
-                  border: '1px solid #c8d2c2',
-                  fontSize: '0.85rem',
-                  background: '#fff',
+                  margin: 0,
+                  border: 'none',
+                  padding: '0 0 0.15rem',
+                  display: 'flex',
+                  gap: '0.75rem',
+                  alignItems: 'center',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <option value="father">{role === 'grandparent' ? 'Grandfather' : 'Father'}</option>
-                <option value="mother">{role === 'grandparent' ? 'Grandmother' : 'Mother'}</option>
-              </select>
+                <legend className="sr-only">Living status</legend>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', fontWeight: 700, color: '#163706' }}>
+                  <input
+                    type="radio"
+                    name="admin-member-status"
+                    checked={status === 'living'}
+                    onChange={() => setStatus('living')}
+                  />
+                  Living
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', fontWeight: 700, color: '#163706' }}>
+                  <input
+                    type="radio"
+                    name="admin-member-status"
+                    checked={status === 'deceased'}
+                    onChange={() => setStatus('deceased')}
+                  />
+                  Deceased
+                </label>
+              </fieldset>
             </div>
-          ) : null}
+          </section>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+          <section>
+            <h4 style={sectionTitleStyle}>2. Relationship details</h4>
+            {role === 'spouse' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Marital Status</label>
+                  <select
+                    value={maritalStatus}
+                    onChange={(e) => setMaritalStatus(e.target.value)}
+                    style={fieldInputStyle}
+                  >
+                    <option value="">Select marital status</option>
+                    <option value="married">Married</option>
+                    <option value="partner">Partner</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Wedding Anniversary Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={anniversaryDate}
+                    max={today}
+                    onChange={(e) => setAnniversaryDate(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {role === 'parent' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Parent Type</label>
+                  <select
+                    value={parentKind}
+                    onChange={(e) => setParentKind(e.target.value as 'biological' | 'step' | 'adoptive')}
+                    style={fieldInputStyle}
+                  >
+                    <option value="biological">Biological</option>
+                    <option value="step">Step</option>
+                    <option value="adoptive">Adoptive</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Relationship</label>
+                  <select
+                    value={parentSlot}
+                    onChange={(e) => {
+                      const next = e.target.value as 'father' | 'mother' | 'unknown'
+                      setParentSlot(next)
+                      if (next === 'father') setGender('male')
+                      if (next === 'mother') setGender('female')
+                    }}
+                    style={fieldInputStyle}
+                  >
+                    <option value="father">Father</option>
+                    <option value="mother">Mother</option>
+                    <option value="unknown">Unknown / Not Known</option>
+                  </select>
+                </div>
+              </div>
+            ) : null}
+
+            {role === 'grandparent' ? (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Lineage Side</label>
+                  <select
+                    value={lineageSide}
+                    onChange={(e) => setLineageSide(e.target.value as 'paternal' | 'maternal')}
+                    style={fieldInputStyle}
+                  >
+                    <option value="paternal">Paternal</option>
+                    <option value="maternal">Maternal</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Relationship Slot</label>
+                  <select
+                    value={parentSlot === 'unknown' ? 'father' : parentSlot}
+                    onChange={(e) => {
+                      const next = e.target.value as 'father' | 'mother'
+                      setParentSlot(next)
+                      setGender(next === 'father' ? 'male' : 'female')
+                    }}
+                    style={fieldInputStyle}
+                  >
+                    <option value="father">Grandfather</option>
+                    <option value="mother">Grandmother</option>
+                  </select>
+                </div>
+              </div>
+            ) : null}
+
+            {role === 'sibling' ? (
+              <div>
+                <label style={fieldLabelStyle}>Relationship Type</label>
+                <select
+                  value={siblingRelationship}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    setSiblingRelationship(next)
+                    if (next.includes('brother')) setGender('male')
+                    else if (next.includes('sister')) setGender('female')
+                  }}
+                  style={fieldInputStyle}
+                >
+                  <option value="brother">Brother</option>
+                  <option value="sister">Sister</option>
+                  <option value="half-brother">Half-brother</option>
+                  <option value="half-sister">Half-sister</option>
+                  <option value="step-brother">Step-brother</option>
+                  <option value="step-sister">Step-sister</option>
+                  <option value="sibling">Other</option>
+                </select>
+              </div>
+            ) : null}
+
+            {role === 'child' ? (
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#5c6456' }}>
+                This person will be added as a child of {focusName}.
+              </p>
+            ) : null}
+          </section>
+
+          <section>
+            <h4 style={sectionTitleStyle}>
+              3. Contact Information {status === 'living' ? '' : '(Optional)'}
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              <div>
+                <label style={fieldLabelStyle}>Phone Number</label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Enter phone number"
+                  style={fieldInputStyle}
+                />
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Email Address (Optional)</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="relative@example.com"
+                  style={fieldInputStyle}
+                />
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h4 style={sectionTitleStyle}>4. Additional Information (Optional)</h4>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              <div>
+                <label style={fieldLabelStyle}>Occupation</label>
+                <select
+                  value={occupation}
+                  onChange={(e) => setOccupation(e.target.value)}
+                  style={fieldInputStyle}
+                >
+                  <option value="">Select occupation</option>
+                  <option value="professional">Professional</option>
+                  <option value="student">Student</option>
+                  <option value="retired">Retired</option>
+                </select>
+              </div>
+              <div>
+                <label style={fieldLabelStyle}>Education Level</label>
+                <select
+                  value={educationLevel}
+                  onChange={(e) => setEducationLevel(e.target.value)}
+                  style={fieldInputStyle}
+                >
+                  <option value="">Select education level</option>
+                  <option value="secondary">Secondary</option>
+                  <option value="bachelors">Bachelor&apos;s</option>
+                  <option value="masters">Master&apos;s</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <h4 style={sectionTitleStyle}>5. About this person (Optional)</h4>
+            <label style={fieldLabelStyle}>Short bio</label>
+            <textarea
+              rows={3}
+              maxLength={280}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="A few words about this person — where they live, what they love, or their role in the family."
+              style={{ ...fieldInputStyle, resize: 'vertical', minHeight: '4.5rem' }}
+            />
+            <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', color: '#5c6456' }}>
+              {bio.length} / 280 characters
+            </span>
+          </section>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
             <button
               type="button"
               onClick={onClose}
@@ -2081,7 +2394,8 @@ function AddRelativeModal({
                 color: '#fff',
                 fontWeight: 700,
                 fontSize: '0.82rem',
-                cursor: 'pointer',
+                cursor: submitting ? 'wait' : 'pointer',
+                opacity: submitting ? 0.7 : 1,
               }}
             >
               {submitting ? 'Adding…' : `Add ${roleTitleMap[role]}`}

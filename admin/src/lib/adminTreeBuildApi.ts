@@ -7,13 +7,26 @@ export type AdminCreateFamilyMemberInput = {
   builtForMemberId?: string | null
   role: string
   firstName: string
+  middleName?: string
   lastName?: string
   inviteeEmail?: string | null
+  phone?: string | null
+  memberStatus?: 'living' | 'deceased'
+  gender?: string | null
+  bio?: string | null
+  dateOfBirth?: string | null
+  dateOfDeath?: string | null
+  privacy?: string | null
   parentSlot?: 'father' | 'mother' | 'unknown' | null
   parentKind?: 'biological' | 'step' | 'adoptive' | null
   lineageSide?: 'paternal' | 'maternal' | null
+  siblingRelationship?: string | null
   sharedFatherMemberId?: string | null
   sharedMotherMemberId?: string | null
+  maritalStatus?: string | null
+  anniversaryDate?: string | null
+  occupation?: string | null
+  educationLevel?: string | null
 }
 
 export type AdminCreateFamilyMemberResult = {

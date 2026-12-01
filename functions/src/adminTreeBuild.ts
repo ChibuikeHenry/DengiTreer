@@ -26,6 +26,21 @@ type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]
 type InviteRole = 'spouse' | 'parent' | 'grandparent' | 'great-grandparent' | 'child' | 'sibling' | 'member'
 type ParentKind = 'biological' | 'step' | 'adoptive'
 type ParentSlot = 'father' | 'mother' | 'unknown'
+type SiblingRelationship =
+  | 'brother'
+  | 'sister'
+  | 'half-brother'
+  | 'half-sister'
+  | 'step-brother'
+  | 'step-sister'
+  | 'sibling'
+
+const MEMBER_PRIVACY_VALUES = new Set([
+  'public',
+  'family_members',
+  'close_family',
+  'private',
+])
 
 function normalizeEmail(email: unknown): string {
   return String(email ?? '')
@@ -62,6 +77,45 @@ function parseLineageSide(value: unknown): 'paternal' | 'maternal' | null {
   return null
 }
 
+function parseSiblingRelationship(value: unknown): SiblingRelationship | null {
+  const v = String(value ?? '').trim()
+  if (
+    v === 'brother' ||
+    v === 'sister' ||
+    v === 'half-brother' ||
+    v === 'half-sister' ||
+    v === 'step-brother' ||
+    v === 'step-sister' ||
+    v === 'sibling'
+  ) {
+    return v
+  }
+  return null
+}
+
+function parseMemberPrivacy(value: unknown): string {
+  const v = String(value ?? '').trim()
+  return MEMBER_PRIVACY_VALUES.has(v) ? v : 'family_members'
+}
+
+function optionalTrim(value: unknown): string | null {
+  const v = String(value ?? '').trim()
+  return v || null
+}
+
+function genderFromParentSlot(slot: ParentSlot | null): string | null {
+  if (slot === 'father') return 'male'
+  if (slot === 'mother') return 'female'
+  return null
+}
+
+function genderFromSiblingRelationship(type: SiblingRelationship | null): string | null {
+  if (!type) return null
+  if (type === 'brother' || type === 'half-brother' || type === 'step-brother') return 'male'
+  if (type === 'sister' || type === 'half-sister' || type === 'step-sister') return 'female'
+  return null
+}
+
 async function requireTreeBuilderAdmin(uid: string | undefined) {
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.')
   const user = await getAuth().getUser(uid)
@@ -95,8 +149,20 @@ export const adminCreateFamilyMemberForTree = onCall(async (request) => {
   const builtForMemberId = String(request.data?.builtForMemberId ?? '').trim() || null
   const role = String(request.data?.role ?? '').trim() as InviteRole
   const firstName = String(request.data?.firstName ?? '').trim()
+  const middleName = String(request.data?.middleName ?? '').trim()
   const lastName = String(request.data?.lastName ?? '').trim()
   const inviteeEmail = normalizeEmail(request.data?.inviteeEmail) || null
+  const phone = optionalTrim(request.data?.phone)
+  const memberStatus = request.data?.memberStatus === 'deceased' ? 'deceased' : 'living'
+  const bio = optionalTrim(request.data?.bio)
+  const dateOfBirth = optionalTrim(request.data?.dateOfBirth)
+  const dateOfDeath =
+    memberStatus === 'deceased' ? optionalTrim(request.data?.dateOfDeath) : null
+  const privacy = parseMemberPrivacy(request.data?.privacy)
+  const maritalStatus = optionalTrim(request.data?.maritalStatus)
+  const anniversaryDate = optionalTrim(request.data?.anniversaryDate)
+  const occupation = optionalTrim(request.data?.occupation)
+  const educationLevel = optionalTrim(request.data?.educationLevel)
   const parentSlot =
     role === 'parent' || role === 'grandparent' || role === 'great-grandparent'
       ? parseParentSlot(request.data?.parentSlot)
@@ -106,14 +172,24 @@ export const adminCreateFamilyMemberForTree = onCall(async (request) => {
     role === 'grandparent' || role === 'great-grandparent'
       ? parseLineageSide(request.data?.lineageSide)
       : null
+  const siblingRelationship =
+    role === 'sibling' ? parseSiblingRelationship(request.data?.siblingRelationship) : null
   const sharedFatherMemberId =
     role === 'sibling' || role === 'child'
-      ? String(request.data?.sharedFatherMemberId ?? '').trim() || null
+      ? optionalTrim(request.data?.sharedFatherMemberId)
       : null
   const sharedMotherMemberId =
     role === 'sibling' || role === 'child'
-      ? String(request.data?.sharedMotherMemberId ?? '').trim() || null
+      ? optionalTrim(request.data?.sharedMotherMemberId)
       : null
+
+  let gender = optionalTrim(request.data?.gender)
+  if (!gender) {
+    gender =
+      genderFromParentSlot(parentSlot) ||
+      genderFromSiblingRelationship(siblingRelationship) ||
+      null
+  }
 
   if (!treeOwnerUid) {
     throw new HttpsError('invalid-argument', 'Missing tree owner.')
@@ -140,7 +216,7 @@ export const adminCreateFamilyMemberForTree = onCall(async (request) => {
     String(owner.email ?? '').trim() ||
     'Family member'
   const inviterEmail = normalizeEmail(owner.email) || null
-  const inviteeName = [firstName, lastName].filter(Boolean).join(' ')
+  const inviteeName = [firstName, middleName, lastName].filter(Boolean).join(' ')
   const token = newToken()
   const joinUrl = `${APP_ORIGIN}/join/${token}`
 
@@ -152,26 +228,32 @@ export const adminCreateFamilyMemberForTree = onCall(async (request) => {
     inviteeEmail,
     inviteeName,
     inviteeFirstName: firstName || null,
-    inviteeMiddleName: null,
+    inviteeMiddleName: middleName || null,
     inviteeLastName: lastName || null,
     firstName: firstName || null,
+    middleName: middleName || null,
     lastName: lastName || null,
     role,
     status: 'pending',
-    memberStatus: 'living',
+    memberStatus,
     personalMessage: null,
     photoURL: null,
-    privacy: 'family_members',
-    bio: null,
+    privacy,
+    bio,
+    phone,
     parentSlot,
     parentKind,
     lineageSide,
     sharedFatherMemberId,
     sharedMotherMemberId,
-    siblingRelationship: null,
-    dateOfBirth: null,
-    dateOfDeath: null,
-    gender: null,
+    siblingRelationship,
+    dateOfBirth,
+    dateOfDeath,
+    gender,
+    maritalStatus,
+    anniversaryDate,
+    occupation,
+    educationLevel,
     builtForMemberId,
     createdByAdminUid: request.auth?.uid ?? null,
     createdAt: FieldValue.serverTimestamp(),
@@ -184,24 +266,29 @@ export const adminCreateFamilyMemberForTree = onCall(async (request) => {
   const memberDoc = {
     inviteToken: token,
     firstName: firstName || null,
-    middleName: null,
+    middleName: middleName || null,
     lastName: lastName || null,
     displayName: inviteeName || null,
     role,
-    memberStatus: 'living',
+    memberStatus,
     photoURL: null,
     inviteeEmail,
-    privacy: 'family_members',
-    bio: null,
+    privacy,
+    bio,
+    phone,
     parentSlot,
     parentKind,
     lineageSide,
     sharedFatherMemberId,
     sharedMotherMemberId,
-    siblingRelationship: null,
-    dateOfBirth: null,
-    dateOfDeath: null,
-    gender: null,
+    siblingRelationship,
+    dateOfBirth,
+    dateOfDeath,
+    gender,
+    maritalStatus,
+    anniversaryDate,
+    occupation,
+    educationLevel,
     claimedByUid: null,
     claimedAt: null,
     builtForMemberId,

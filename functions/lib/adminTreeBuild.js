@@ -21,6 +21,12 @@ const ADMIN_PERMISSIONS = [
     'manage_claims',
     'manage_privacy',
 ];
+const MEMBER_PRIVACY_VALUES = new Set([
+    'public',
+    'family_members',
+    'close_family',
+    'private',
+]);
 function normalizeEmail(email) {
     return String(email ?? '')
         .trim()
@@ -50,6 +56,43 @@ function parseLineageSide(value) {
     const v = String(value ?? '').trim();
     if (v === 'paternal' || v === 'maternal')
         return v;
+    return null;
+}
+function parseSiblingRelationship(value) {
+    const v = String(value ?? '').trim();
+    if (v === 'brother' ||
+        v === 'sister' ||
+        v === 'half-brother' ||
+        v === 'half-sister' ||
+        v === 'step-brother' ||
+        v === 'step-sister' ||
+        v === 'sibling') {
+        return v;
+    }
+    return null;
+}
+function parseMemberPrivacy(value) {
+    const v = String(value ?? '').trim();
+    return MEMBER_PRIVACY_VALUES.has(v) ? v : 'family_members';
+}
+function optionalTrim(value) {
+    const v = String(value ?? '').trim();
+    return v || null;
+}
+function genderFromParentSlot(slot) {
+    if (slot === 'father')
+        return 'male';
+    if (slot === 'mother')
+        return 'female';
+    return null;
+}
+function genderFromSiblingRelationship(type) {
+    if (!type)
+        return null;
+    if (type === 'brother' || type === 'half-brother' || type === 'step-brother')
+        return 'male';
+    if (type === 'sister' || type === 'half-sister' || type === 'step-sister')
+        return 'female';
     return null;
 }
 async function requireTreeBuilderAdmin(uid) {
@@ -82,8 +125,19 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
     const builtForMemberId = String(request.data?.builtForMemberId ?? '').trim() || null;
     const role = String(request.data?.role ?? '').trim();
     const firstName = String(request.data?.firstName ?? '').trim();
+    const middleName = String(request.data?.middleName ?? '').trim();
     const lastName = String(request.data?.lastName ?? '').trim();
     const inviteeEmail = normalizeEmail(request.data?.inviteeEmail) || null;
+    const phone = optionalTrim(request.data?.phone);
+    const memberStatus = request.data?.memberStatus === 'deceased' ? 'deceased' : 'living';
+    const bio = optionalTrim(request.data?.bio);
+    const dateOfBirth = optionalTrim(request.data?.dateOfBirth);
+    const dateOfDeath = memberStatus === 'deceased' ? optionalTrim(request.data?.dateOfDeath) : null;
+    const privacy = parseMemberPrivacy(request.data?.privacy);
+    const maritalStatus = optionalTrim(request.data?.maritalStatus);
+    const anniversaryDate = optionalTrim(request.data?.anniversaryDate);
+    const occupation = optionalTrim(request.data?.occupation);
+    const educationLevel = optionalTrim(request.data?.educationLevel);
     const parentSlot = role === 'parent' || role === 'grandparent' || role === 'great-grandparent'
         ? parseParentSlot(request.data?.parentSlot)
         : null;
@@ -91,12 +145,20 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
     const lineageSide = role === 'grandparent' || role === 'great-grandparent'
         ? parseLineageSide(request.data?.lineageSide)
         : null;
+    const siblingRelationship = role === 'sibling' ? parseSiblingRelationship(request.data?.siblingRelationship) : null;
     const sharedFatherMemberId = role === 'sibling' || role === 'child'
-        ? String(request.data?.sharedFatherMemberId ?? '').trim() || null
+        ? optionalTrim(request.data?.sharedFatherMemberId)
         : null;
     const sharedMotherMemberId = role === 'sibling' || role === 'child'
-        ? String(request.data?.sharedMotherMemberId ?? '').trim() || null
+        ? optionalTrim(request.data?.sharedMotherMemberId)
         : null;
+    let gender = optionalTrim(request.data?.gender);
+    if (!gender) {
+        gender =
+            genderFromParentSlot(parentSlot) ||
+                genderFromSiblingRelationship(siblingRelationship) ||
+                null;
+    }
     if (!treeOwnerUid) {
         throw new https_1.HttpsError('invalid-argument', 'Missing tree owner.');
     }
@@ -116,7 +178,7 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         String(owner.email ?? '').trim() ||
         'Family member';
     const inviterEmail = normalizeEmail(owner.email) || null;
-    const inviteeName = [firstName, lastName].filter(Boolean).join(' ');
+    const inviteeName = [firstName, middleName, lastName].filter(Boolean).join(' ');
     const token = newToken();
     const joinUrl = `${APP_ORIGIN}/join/${token}`;
     const invitationPayload = {
@@ -127,26 +189,32 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         inviteeEmail,
         inviteeName,
         inviteeFirstName: firstName || null,
-        inviteeMiddleName: null,
+        inviteeMiddleName: middleName || null,
         inviteeLastName: lastName || null,
         firstName: firstName || null,
+        middleName: middleName || null,
         lastName: lastName || null,
         role,
         status: 'pending',
-        memberStatus: 'living',
+        memberStatus,
         personalMessage: null,
         photoURL: null,
-        privacy: 'family_members',
-        bio: null,
+        privacy,
+        bio,
+        phone,
         parentSlot,
         parentKind,
         lineageSide,
         sharedFatherMemberId,
         sharedMotherMemberId,
-        siblingRelationship: null,
-        dateOfBirth: null,
-        dateOfDeath: null,
-        gender: null,
+        siblingRelationship,
+        dateOfBirth,
+        dateOfDeath,
+        gender,
+        maritalStatus,
+        anniversaryDate,
+        occupation,
+        educationLevel,
         builtForMemberId,
         createdByAdminUid: request.auth?.uid ?? null,
         createdAt: firestore_1.FieldValue.serverTimestamp(),
@@ -157,24 +225,29 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
     const memberDoc = {
         inviteToken: token,
         firstName: firstName || null,
-        middleName: null,
+        middleName: middleName || null,
         lastName: lastName || null,
         displayName: inviteeName || null,
         role,
-        memberStatus: 'living',
+        memberStatus,
         photoURL: null,
         inviteeEmail,
-        privacy: 'family_members',
-        bio: null,
+        privacy,
+        bio,
+        phone,
         parentSlot,
         parentKind,
         lineageSide,
         sharedFatherMemberId,
         sharedMotherMemberId,
-        siblingRelationship: null,
-        dateOfBirth: null,
-        dateOfDeath: null,
-        gender: null,
+        siblingRelationship,
+        dateOfBirth,
+        dateOfDeath,
+        gender,
+        maritalStatus,
+        anniversaryDate,
+        occupation,
+        educationLevel,
         claimedByUid: null,
         claimedAt: null,
         builtForMemberId,
