@@ -1,0 +1,36 @@
+# Deploys dengitree-admin live channel when admin changes merge to main.
+# Requires FIREBASE_SERVICE_ACCOUNT_DENGITREE secret.
+
+name: Deploy Admin to Firebase Hosting on merge
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "admin/**"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase-hosting-admin-merge.yml"
+jobs:
+  build_and_deploy_admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Install and build admin
+        run: npm ci --prefix admin && npm run build:admin
+
+      - name: Deploy admin live channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DENGITREE }}
+          channelId: live
+          projectId: dengitree
+          target: dengitree-admin
