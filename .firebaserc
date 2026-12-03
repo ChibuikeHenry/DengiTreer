@@ -1,5 +1,18 @@
 {
   "projects": {
     "default": "dengitree"
-  }
+  },
+  "targets": {
+    "dengitree": {
+      "hosting": {
+        "dengitree": [
+          "dengitree"
+        ],
+        "dengitree-admin": [
+          "dengitree-admin"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }
