@@ -1,5 +1,5 @@
 /** Flip to true when Paystack (or other) checkout is configured in Cloud Functions. */
-export const PREMIUM_CHECKOUT_ENABLED = false
+export const PREMIUM_CHECKOUT_ENABLED = true
 
 /** One-time (non-recurring) premium access plans. Amounts in Nigerian Naira. */
 export type PremiumPlanId = '7day' | 'monthly' | 'quarterly' | 'yearly'
@@ -54,8 +54,8 @@ export const PREMIUM_PLANS: Record<PremiumPlanId, PremiumPlan> = {
 }
 
 export const PREMIUM_PLAN_ORDER: PremiumPlanId[] = [
-  'monthly',
   '7day',
+  'monthly',
   'quarterly',
   'yearly',
 ]

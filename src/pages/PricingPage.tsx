@@ -28,13 +28,14 @@ function premiumPayButtonLabel(plan: PremiumPlan, paying: boolean): string {
 
 export default function PricingPage({ embedded = false }: PricingPageProps) {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const [billingCycle, setBillingCycle] = useState<PremiumPlanId>(() =>
     parsePremiumPlanId(searchParams.get('billing')),
   )
   const [checkoutNotice, setCheckoutNotice] = useState('')
   const [paying, setPaying] = useState(false)
+  const [verifyingPayment, setVerifyingPayment] = useState(false)
 
   const activePlan = PREMIUM_PLANS[billingCycle]
 
@@ -48,6 +49,42 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
     }
     setBillingCycle(parsePremiumPlanId(fromUrl))
   }, [searchParams])
+
+  /** Confirm Paystack redirect and unlock premium. */
+  useEffect(() => {
+    const paid = searchParams.get('paid') === '1'
+    const reference = searchParams.get('reference')?.trim() || searchParams.get('trxref')?.trim()
+    if (!paid || !reference || !user) return
+    let cancelled = false
+    setVerifyingPayment(true)
+    ;(async () => {
+      try {
+        const { verifyPremiumPayment } = await import('../lib/premiumPayment')
+        const result = await verifyPremiumPayment(reference)
+        if (cancelled) return
+        const plan = result.planId ? PREMIUM_PLANS[result.planId] : null
+        const planLabel = plan ? `${formatNaira(plan.amountNaira)}${plan.priceSuffix}` : 'Premium'
+        setCheckoutNotice(
+          result.premiumExpiresAt
+            ? `Payment confirmed — ${planLabel} is active until ${new Date(result.premiumExpiresAt).toLocaleDateString()}.`
+            : 'Payment confirmed — Premium is active.',
+        )
+        setSearchParams({}, { replace: true })
+      } catch {
+        if (!cancelled) {
+          setCheckoutNotice(
+            'We could not confirm your payment. Contact support with your receipt reference.',
+          )
+        }
+      } finally {
+        if (!cancelled) setVerifyingPayment(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [searchParams, setSearchParams, user])
+
   const concessionTo = embedded ? '/home/concession' : '/concession'
 
   async function handleUpgrade() {
@@ -112,10 +149,9 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
             </Link>
           </div>
 
-          {!PREMIUM_CHECKOUT_ENABLED ? (
+          {verifyingPayment ? (
             <p className="pricing-pay-message pricing-checkout-preview" role="status">
-              Premium checkout is coming soon — compare plans below. Payment is not charged from
-              this screen yet.
+              Confirming your payment…
             </p>
           ) : null}
 

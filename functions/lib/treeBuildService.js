@@ -3,11 +3,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.TREE_BUILD_AMOUNT_KOBO = void 0;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
+const secrets_1 = require("./secrets");
 const db = (0, firestore_1.getFirestore)();
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app';
+const paystackCallableOpts = { secrets: [secrets_1.paystackSecretKey] };
 exports.TREE_BUILD_AMOUNT_KOBO = 25_000_00;
 function paystackSecret() {
-    return String(process.env.PAYSTACK_SECRET_KEY ?? '').trim();
+    return String(process.env.PAYSTACK_SECRET_KEY ?? secrets_1.paystackSecretKey.value() ?? '').trim();
 }
 async function paystackRequest(path, init) {
     const secret = paystackSecret();
@@ -28,7 +30,7 @@ async function paystackRequest(path, init) {
     }
     return body.data;
 }
-exports.initializeTreeBuildPayment = (0, https_1.onCall)(async (request) => {
+exports.initializeTreeBuildPayment = (0, https_1.onCall)(paystackCallableOpts, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError('unauthenticated', 'Sign in to pay for Build my tree.');
     }
@@ -86,7 +88,7 @@ exports.initializeTreeBuildPayment = (0, https_1.onCall)(async (request) => {
     });
     return { authorizationUrl: initData.authorization_url, reference };
 });
-exports.verifyTreeBuildPayment = (0, https_1.onCall)(async (request) => {
+exports.verifyTreeBuildPayment = (0, https_1.onCall)(paystackCallableOpts, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError('unauthenticated', 'Sign in to confirm payment.');
     }

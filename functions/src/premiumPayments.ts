@@ -1,8 +1,10 @@
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
+import { paystackSecretKey } from './secrets'
 
 const db = getFirestore()
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app'
+const paystackCallableOpts = { secrets: [paystackSecretKey] }
 
 export type PremiumPlanId = '7day' | 'monthly' | 'quarterly' | 'yearly'
 
@@ -26,7 +28,7 @@ const PLANS: Record<PremiumPlanId, PremiumPlanDef> = {
 }
 
 function paystackSecret(): string {
-  return String(process.env.PAYSTACK_SECRET_KEY ?? '').trim()
+  return String(process.env.PAYSTACK_SECRET_KEY ?? paystackSecretKey.value() ?? '').trim()
 }
 
 function parsePlanId(raw: unknown): PremiumPlanId {
@@ -79,7 +81,7 @@ function readPremiumExpiry(data: Record<string, unknown> | undefined): Date | nu
   return null
 }
 
-export const initializePremiumPayment = onCall(async (request) => {
+export const initializePremiumPayment = onCall(paystackCallableOpts, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Sign in to purchase premium.')
   }
@@ -131,7 +133,7 @@ export const initializePremiumPayment = onCall(async (request) => {
   return { authorizationUrl: initData.authorization_url, reference }
 })
 
-export const verifyPremiumPayment = onCall(async (request) => {
+export const verifyPremiumPayment = onCall(paystackCallableOpts, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Sign in to confirm payment.')
   }

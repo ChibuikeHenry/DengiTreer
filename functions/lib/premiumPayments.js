@@ -3,8 +3,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.verifyPremiumPayment = exports.initializePremiumPayment = void 0;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/v2/https");
+const secrets_1 = require("./secrets");
 const db = (0, firestore_1.getFirestore)();
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app';
+const paystackCallableOpts = { secrets: [secrets_1.paystackSecretKey] };
 const PLANS = {
     '7day': { id: '7day', amountKobo: 500_00, accessDays: 7, label: 'Premium — 7 days' },
     monthly: { id: 'monthly', amountKobo: 1_000_00, accessDays: 30, label: 'Premium — 1 month' },
@@ -17,7 +19,7 @@ const PLANS = {
     yearly: { id: 'yearly', amountKobo: 5_000_00, accessDays: 365, label: 'Premium — 1 year' },
 };
 function paystackSecret() {
-    return String(process.env.PAYSTACK_SECRET_KEY ?? '').trim();
+    return String(process.env.PAYSTACK_SECRET_KEY ?? secrets_1.paystackSecretKey.value() ?? '').trim();
 }
 function parsePlanId(raw) {
     const id = String(raw ?? '').trim();
@@ -57,7 +59,7 @@ function readPremiumExpiry(data) {
         return raw;
     return null;
 }
-exports.initializePremiumPayment = (0, https_1.onCall)(async (request) => {
+exports.initializePremiumPayment = (0, https_1.onCall)(paystackCallableOpts, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError('unauthenticated', 'Sign in to purchase premium.');
     }
@@ -98,7 +100,7 @@ exports.initializePremiumPayment = (0, https_1.onCall)(async (request) => {
     });
     return { authorizationUrl: initData.authorization_url, reference };
 });
-exports.verifyPremiumPayment = (0, https_1.onCall)(async (request) => {
+exports.verifyPremiumPayment = (0, https_1.onCall)(paystackCallableOpts, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError('unauthenticated', 'Sign in to confirm payment.');
     }

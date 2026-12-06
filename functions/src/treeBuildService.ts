@@ -1,13 +1,15 @@
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
+import { paystackSecretKey } from './secrets'
 
 const db = getFirestore()
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app'
+const paystackCallableOpts = { secrets: [paystackSecretKey] }
 
 export const TREE_BUILD_AMOUNT_KOBO = 25_000_00
 
 function paystackSecret(): string {
-  return String(process.env.PAYSTACK_SECRET_KEY ?? '').trim()
+  return String(process.env.PAYSTACK_SECRET_KEY ?? paystackSecretKey.value() ?? '').trim()
 }
 
 async function paystackRequest<T>(
@@ -41,7 +43,7 @@ async function paystackRequest<T>(
   return body.data as T
 }
 
-export const initializeTreeBuildPayment = onCall(async (request) => {
+export const initializeTreeBuildPayment = onCall(paystackCallableOpts, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Sign in to pay for Build my tree.')
   }
@@ -113,7 +115,7 @@ export const initializeTreeBuildPayment = onCall(async (request) => {
   return { authorizationUrl: initData.authorization_url, reference }
 })
 
-export const verifyTreeBuildPayment = onCall(async (request) => {
+export const verifyTreeBuildPayment = onCall(paystackCallableOpts, async (request) => {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'Sign in to confirm payment.')
   }
