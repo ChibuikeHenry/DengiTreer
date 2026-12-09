@@ -278,13 +278,10 @@ export async function sendChatMessage(chatId: string, senderId: string, text: st
     createdAt: serverTimestamp(),
   }
   if (type === 'support') {
-    const requesterUid =
-      (typeof data.requesterUid === 'string' && data.requesterUid.trim()) ||
-      (typeof data.createdBy === 'string' && data.createdBy.trim()) ||
-      ''
-    if (requesterUid && senderId === requesterUid) {
-      messagePayload.kind = 'user'
-    }
+    // Ticket-owner replies from the user app are always tagged as user messages
+    // so they stay distinct from admin replies (kind: 'support') even when the
+    // same account is both requester and admin.
+    messagePayload.kind = 'user'
   }
 
   await addDoc(collection(db, 'chats', chatId, 'messages'), messagePayload)

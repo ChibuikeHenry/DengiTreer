@@ -48,27 +48,27 @@ function isSupportSystemMessage(text: string) {
 
 type SupportBubbleSide = 'system' | 'outgoing' | 'incoming'
 
-/** WhatsApp-style sides: your messages left, DengiTree Support (admin) right. */
-function resolveSupportBubbleSide(
-  row: ChatMessage,
-  requesterUid: string,
-): SupportBubbleSide {
+/**
+ * WhatsApp-style sides for the ticket owner view:
+ * - You (requester) → right / outgoing
+ * - DengiTree Support (admin) → left / incoming
+ * Prefer kind + senderLabel so dual-role admins still split correctly.
+ */
+function resolveSupportBubbleSide(row: ChatMessage, requesterUid: string): SupportBubbleSide {
   const kind = row.kind?.trim().toLowerCase() || ''
   const text = row.text.trim()
   if (kind === 'system' || isSupportSystemMessage(text)) return 'system'
-  if (kind === 'user') return 'outgoing'
-  if (kind === 'support') return 'incoming'
 
   const label = row.senderLabel?.trim() || ''
-  if (label === 'DengiTree Support') return 'incoming'
+  if (kind === 'support' || label === 'DengiTree Support') return 'incoming'
+  if (kind === 'user') return 'outgoing'
 
   const sender = row.senderId.trim()
   if (requesterUid && sender && sender === requesterUid) return 'outgoing'
   if (requesterUid && sender && sender !== requesterUid) return 'incoming'
 
   // Legacy rows without sender metadata: treat as your side in your ticket thread.
-  if (!sender && requesterUid) return 'outgoing'
-  return 'incoming'
+  return 'outgoing'
 }
 
 export default function SupportPage() {
@@ -331,6 +331,11 @@ export default function SupportPage() {
                   key={row.id}
                   className={`chat-bubble-row support-wa-row${fromYou ? ' is-requester' : ' is-support'}`}
                 >
+                  {fromSupport ? (
+                    <span className="support-wa-avatar" aria-hidden="true">
+                      DT
+                    </span>
+                  ) : null}
                   <div
                     className={`chat-bubble support-wa-bubble${fromYou ? ' is-requester' : ' is-support'}`}
                   >
@@ -344,11 +349,6 @@ export default function SupportPage() {
                       {formatTime(row.createdAt)}
                     </time>
                   </div>
-                  {fromSupport ? (
-                    <span className="support-wa-avatar" aria-hidden="true">
-                      DT
-                    </span>
-                  ) : null}
                 </div>
               )
             })

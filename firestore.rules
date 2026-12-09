@@ -256,6 +256,7 @@ service cloud.firestore {
           );
 
         // Users never post to broadcast; admins post via Cloud Functions (Admin SDK).
+        // Support ticket owner replies may include kind: 'user' only (never forge support/system).
         allow create: if isAuthed()
           && !isPlatformBroadcastChat(chatId)
           && exists(/databases/$(database)/documents/chats/$(chatId))
@@ -264,7 +265,14 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 2000
-          && request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt']);
+          && (
+            (
+              get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'support'
+              && request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt', 'kind'])
+              && request.resource.data.kind == 'user'
+            )
+            || request.resource.data.keys().hasOnly(['text', 'senderId', 'createdAt'])
+          );
 
         allow update, delete: if false;
       }

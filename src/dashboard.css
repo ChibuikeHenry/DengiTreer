@@ -6454,19 +6454,21 @@
   gap: 0.5rem;
 }
 
-.support-wa-row {
+.support-messages.support-wa .support-wa-row {
+  display: flex;
+  width: 100%;
   align-items: flex-end;
   gap: 0.45rem;
 }
 
-.support-wa-row.is-requester {
-  flex-direction: row;
-  justify-content: flex-start;
-}
-
-.support-wa-row.is-support {
+.support-messages.support-wa .support-wa-row.is-requester {
   flex-direction: row;
   justify-content: flex-end;
+}
+
+.support-messages.support-wa .support-wa-row.is-support {
+  flex-direction: row;
+  justify-content: flex-start;
 }
 
 .support-wa-avatar {
@@ -6486,30 +6488,40 @@
 
 .support-messages .support-wa-bubble {
   position: relative;
+  max-width: min(82%, 26rem);
   padding: 0.5rem 0.65rem 0.4rem;
   box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
 }
 
+/* You (ticket owner) — right, brand green */
 .support-messages .support-wa-bubble.is-requester {
-  background: #ffffff;
-  border-radius: 0 12px 12px 12px;
+  background: #1b3c19;
+  border-radius: 12px 12px 0 12px;
   border: none;
-  color: var(--dash-ink);
+  color: #ffffff;
 }
 
+/* DengiTree Support — left, white */
 .support-messages .support-wa-bubble.is-support {
-  background: #d9fdd3;
-  border-radius: 12px 0 12px 12px;
-  border: none;
+  background: #ffffff;
+  border-radius: 12px 12px 12px 0;
+  border: 1px solid rgba(27, 60, 25, 0.12);
   color: #111b21;
 }
 
 .support-wa-you-label {
-  color: var(--dash-muted);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.support-messages .support-wa-bubble.is-requester .chat-bubble-sender {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.support-messages .support-wa-bubble.is-support .chat-bubble-sender {
+  color: #1b7a4c;
 }
 
 .support-messages .support-wa-bubble .chat-bubble-sender {
-  color: #1b7a4c;
   font-size: 0.7rem;
   letter-spacing: 0.01em;
 }
@@ -6524,6 +6536,10 @@
   font-size: 0.68rem;
   opacity: 0.72;
   line-height: 1.2;
+}
+
+.support-messages .support-wa-bubble.is-requester time {
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .support-messages .support-wa-bubble.is-support time {
