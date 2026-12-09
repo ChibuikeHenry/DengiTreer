@@ -29,13 +29,17 @@ async function assertUserCanChat(uid: string, as: 'you' | 'them' = 'you') {
   }
 }
 
-export type ChatType = 'direct' | 'family'
+export type ChatType = 'direct' | 'family' | 'broadcast' | 'support'
+
+export const PLATFORM_BROADCAST_CHAT_ID = 'platform_broadcast'
 
 export type ChatSummary = {
   id: string
   type: ChatType
   title: string
   treeOwnerUid: string | null
+  /** Ticket requester for support chats */
+  requesterUid: string | null
   participantIds: string[]
   participantNames: Record<string, string>
   lastMessage: string
@@ -47,6 +51,9 @@ export type ChatMessage = {
   id: string
   text: string
   senderId: string
+  senderLabel: string | null
+  /** support | system when set by support ticket flows */
+  kind: string | null
   createdAt: Date | null
 }
 
@@ -80,6 +87,18 @@ export function isFamilyChat(chat: Pick<ChatSummary, 'type' | 'id'>) {
   return chat.type === 'family' || chat.id.startsWith('family_')
 }
 
+export function isBroadcastChat(chat: Pick<ChatSummary, 'type' | 'id'> | string) {
+  if (typeof chat === 'string') {
+    return chat === PLATFORM_BROADCAST_CHAT_ID || chat.startsWith('platform_broadcast')
+  }
+  return chat.type === 'broadcast' || chat.id === PLATFORM_BROADCAST_CHAT_ID
+}
+
+export function isSupportChat(chat: Pick<ChatSummary, 'type' | 'id'> | string) {
+  if (typeof chat === 'string') return chat.startsWith('support_')
+  return chat.type === 'support' || chat.id.startsWith('support_')
+}
+
 export function otherParticipantId(chat: Pick<ChatSummary, 'participantIds'>, myUid: string) {
   return chat.participantIds.find((id) => id !== myUid) ?? null
 }
@@ -98,6 +117,12 @@ export function chatDisplayName(
   chat: Pick<ChatSummary, 'type' | 'id' | 'title' | 'participantIds' | 'participantNames'>,
   myUid: string,
 ) {
+  if (isBroadcastChat(chat)) {
+    return chat.title.trim() || 'DengiTree Announcements'
+  }
+  if (isSupportChat(chat)) {
+    return chat.title.trim() || 'Support'
+  }
   if (isFamilyChat(chat)) {
     return chat.title.trim() || 'Family group'
   }
@@ -199,15 +224,25 @@ export async function sendChatMessage(chatId: string, senderId: string, text: st
   if (!trimmed) throw new Error('Type a message first.')
   if (trimmed.length > 2000) throw new Error('Chats can be up to 2,000 characters.')
 
-  await assertUserCanChat(senderId, 'you')
-
   const chatRef = doc(db, 'chats', chatId)
   const chatSnap = await getDoc(chatRef)
   if (!chatSnap.exists()) throw new Error('This chat was not found.')
 
   const data = chatSnap.data() as Record<string, unknown>
   const type: ChatType =
-    data.type === 'family' || chatId.startsWith('family_') ? 'family' : 'direct'
+    data.type === 'broadcast' || chatId === PLATFORM_BROADCAST_CHAT_ID
+      ? 'broadcast'
+      : data.type === 'support' || chatId.startsWith('support_')
+        ? 'support'
+        : data.type === 'family' || chatId.startsWith('family_')
+          ? 'family'
+          : 'direct'
+  if (type === 'broadcast') {
+    throw new Error('Only DengiTree admins can post announcements.')
+  }
+  if (type !== 'support') {
+    await assertUserCanChat(senderId, 'you')
+  }
   const participantIds = Array.isArray(data.participantIds)
     ? data.participantIds.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
     : []
@@ -237,11 +272,22 @@ export async function sendChatMessage(chatId: string, senderId: string, text: st
     }
   }
 
-  await addDoc(collection(db, 'chats', chatId, 'messages'), {
+  const messagePayload: Record<string, unknown> = {
     text: trimmed,
     senderId,
     createdAt: serverTimestamp(),
-  })
+  }
+  if (type === 'support') {
+    const requesterUid =
+      (typeof data.requesterUid === 'string' && data.requesterUid.trim()) ||
+      (typeof data.createdBy === 'string' && data.createdBy.trim()) ||
+      ''
+    if (requesterUid && senderId === requesterUid) {
+      messagePayload.kind = 'user'
+    }
+  }
+
+  await addDoc(collection(db, 'chats', chatId, 'messages'), messagePayload)
   await updateDoc(chatRef, {
     lastMessage: trimmed.slice(0, 240),
     lastMessageAt: serverTimestamp(),
@@ -254,18 +300,46 @@ function mapChatDoc(id: string, data: Record<string, unknown>): ChatSummary {
     ? data.participantIds.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
     : []
   const type: ChatType =
-    data.type === 'family' || id.startsWith('family_') ? 'family' : 'direct'
+    data.type === 'broadcast' || id === PLATFORM_BROADCAST_CHAT_ID
+      ? 'broadcast'
+      : data.type === 'support' || id.startsWith('support_')
+        ? 'support'
+        : data.type === 'family' || id.startsWith('family_')
+          ? 'family'
+          : 'direct'
   return {
     id,
     type,
-    title: typeof data.title === 'string' ? data.title : type === 'family' ? 'Family group' : '',
+    title:
+      typeof data.title === 'string'
+        ? data.title
+        : type === 'broadcast'
+          ? 'DengiTree Announcements'
+          : type === 'support'
+            ? 'Support'
+            : type === 'family'
+              ? 'Family group'
+              : '',
     treeOwnerUid: typeof data.treeOwnerUid === 'string' ? data.treeOwnerUid : null,
+    requesterUid:
+      typeof data.requesterUid === 'string' && data.requesterUid.trim()
+        ? data.requesterUid.trim()
+        : typeof data.createdBy === 'string' && data.createdBy.trim()
+          ? data.createdBy.trim()
+          : null,
     participantIds,
     participantNames: asStringMap(data.participantNames),
     lastMessage: typeof data.lastMessage === 'string' ? data.lastMessage : '',
     lastMessageAt: asDate(data.lastMessageAt),
     updatedAt: asDate(data.updatedAt),
   }
+}
+
+export function subscribePlatformBroadcast(
+  onData: (chat: ChatSummary | null) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  return subscribeChat(PLATFORM_BROADCAST_CHAT_ID, onData, onError)
 }
 
 export function subscribeMyChats(
@@ -324,6 +398,14 @@ export function subscribeChatMessages(
             id: d.id,
             text: typeof data.text === 'string' ? data.text : '',
             senderId: typeof data.senderId === 'string' ? data.senderId : '',
+            senderLabel:
+              typeof data.senderLabel === 'string' && data.senderLabel.trim()
+                ? data.senderLabel.trim()
+                : null,
+            kind:
+              typeof data.kind === 'string' && data.kind.trim()
+                ? data.kind.trim()
+                : null,
             createdAt: asDate(data.createdAt),
           }
         }),

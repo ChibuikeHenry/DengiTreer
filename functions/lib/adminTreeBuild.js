@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminCreateFamilyMemberForTree = void 0;
+exports.adminRemoveFamilyMemberFromTree = exports.adminUpdateFamilyMemberForTree = exports.adminCreateFamilyMemberForTree = void 0;
 const crypto_1 = require("crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const auth_1 = require("firebase-admin/auth");
@@ -298,5 +298,262 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         role,
         inviteeName,
     };
+});
+function familyMemberRef(treeOwnerUid, token, builtForMemberId) {
+    if (builtForMemberId) {
+        return db
+            .collection('users')
+            .doc(treeOwnerUid)
+            .collection('memberTrees')
+            .doc(builtForMemberId)
+            .collection('familyMembers')
+            .doc(token);
+    }
+    return db.collection('users').doc(treeOwnerUid).collection('familyMembers').doc(token);
+}
+/**
+ * Admin updates an existing family member / connection on a user's tree.
+ */
+exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => {
+    await requireTreeBuilderAdmin(request.auth?.uid);
+    const treeOwnerUid = String(request.data?.treeOwnerUid ?? '').trim();
+    const builtForMemberId = String(request.data?.builtForMemberId ?? '').trim() || null;
+    const token = String(request.data?.token ?? '').trim();
+    const role = String(request.data?.role ?? '').trim();
+    const firstName = String(request.data?.firstName ?? '').trim();
+    const middleName = String(request.data?.middleName ?? '').trim();
+    const lastName = String(request.data?.lastName ?? '').trim();
+    const inviteeEmail = normalizeEmail(request.data?.inviteeEmail) || null;
+    const phone = optionalTrim(request.data?.phone);
+    const memberStatus = request.data?.memberStatus === 'deceased' ? 'deceased' : 'living';
+    const bio = optionalTrim(request.data?.bio);
+    const dateOfBirth = optionalTrim(request.data?.dateOfBirth);
+    const dateOfDeath = memberStatus === 'deceased' ? optionalTrim(request.data?.dateOfDeath) : null;
+    const privacy = parseMemberPrivacy(request.data?.privacy);
+    const maritalStatus = optionalTrim(request.data?.maritalStatus);
+    const anniversaryDate = optionalTrim(request.data?.anniversaryDate);
+    const occupation = optionalTrim(request.data?.occupation);
+    const educationLevel = optionalTrim(request.data?.educationLevel);
+    const parentSlot = role === 'parent' || role === 'grandparent' || role === 'great-grandparent'
+        ? parseParentSlot(request.data?.parentSlot)
+        : null;
+    const parentKind = role === 'parent' ? parseParentKind(request.data?.parentKind) : null;
+    const lineageSide = role === 'grandparent' || role === 'great-grandparent'
+        ? parseLineageSide(request.data?.lineageSide)
+        : null;
+    const siblingRelationship = role === 'sibling' ? parseSiblingRelationship(request.data?.siblingRelationship) : null;
+    const sharedFatherMemberId = role === 'sibling' || role === 'child'
+        ? optionalTrim(request.data?.sharedFatherMemberId)
+        : null;
+    const sharedMotherMemberId = role === 'sibling' || role === 'child'
+        ? optionalTrim(request.data?.sharedMotherMemberId)
+        : null;
+    let gender = optionalTrim(request.data?.gender);
+    if (!gender) {
+        gender =
+            genderFromParentSlot(parentSlot) ||
+                genderFromSiblingRelationship(siblingRelationship) ||
+                null;
+    }
+    if (!treeOwnerUid)
+        throw new https_1.HttpsError('invalid-argument', 'Missing tree owner.');
+    if (!token)
+        throw new https_1.HttpsError('invalid-argument', 'Missing family member id.');
+    if (!['spouse', 'parent', 'grandparent', 'great-grandparent', 'child', 'sibling', 'member'].includes(role)) {
+        throw new https_1.HttpsError('invalid-argument', 'Invalid relationship role.');
+    }
+    if (!firstName && !lastName) {
+        throw new https_1.HttpsError('invalid-argument', 'Enter a name for this relative.');
+    }
+    const memberRef = familyMemberRef(treeOwnerUid, token, builtForMemberId);
+    const inviteRef = db.collection('invitations').doc(token);
+    const [memberSnap, inviteSnap] = await Promise.all([memberRef.get(), inviteRef.get()]);
+    if (!memberSnap.exists && !inviteSnap.exists) {
+        throw new https_1.HttpsError('not-found', 'Family member was not found on this tree.');
+    }
+    if (inviteSnap.exists) {
+        const invite = inviteSnap.data() ?? {};
+        if (String(invite.inviterUid ?? '') !== treeOwnerUid) {
+            throw new https_1.HttpsError('permission-denied', 'This connection does not belong to the selected tree.');
+        }
+    }
+    const inviteeName = [firstName, middleName, lastName].filter(Boolean).join(' ');
+    const invitationUpdate = {
+        inviteeEmail,
+        inviteeName,
+        inviteeFirstName: firstName || null,
+        inviteeMiddleName: middleName || null,
+        inviteeLastName: lastName || null,
+        firstName: firstName || null,
+        middleName: middleName || null,
+        lastName: lastName || null,
+        role,
+        memberStatus,
+        privacy,
+        bio,
+        phone,
+        parentSlot,
+        parentKind,
+        lineageSide,
+        sharedFatherMemberId,
+        sharedMotherMemberId,
+        siblingRelationship,
+        dateOfBirth,
+        dateOfDeath,
+        gender,
+        maritalStatus,
+        anniversaryDate,
+        occupation,
+        educationLevel,
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        updatedByAdminUid: request.auth?.uid ?? null,
+    };
+    const memberUpdate = {
+        firstName: firstName || null,
+        middleName: middleName || null,
+        lastName: lastName || null,
+        displayName: inviteeName || null,
+        role,
+        memberStatus,
+        inviteeEmail,
+        privacy,
+        bio,
+        phone,
+        parentSlot,
+        parentKind,
+        lineageSide,
+        sharedFatherMemberId,
+        sharedMotherMemberId,
+        siblingRelationship,
+        dateOfBirth,
+        dateOfDeath,
+        gender,
+        maritalStatus,
+        anniversaryDate,
+        occupation,
+        educationLevel,
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        updatedByAdminUid: request.auth?.uid ?? null,
+    };
+    const batch = db.batch();
+    if (inviteSnap.exists) {
+        batch.update(inviteRef, invitationUpdate);
+    }
+    if (memberSnap.exists) {
+        batch.update(memberRef, memberUpdate);
+    }
+    else if (role !== 'member') {
+        batch.set(memberRef, {
+            ...memberUpdate,
+            inviteToken: token,
+            photoURL: inviteSnap.data()?.photoURL ?? null,
+            claimedByUid: inviteSnap.data()?.joinedUid ?? null,
+            claimedAt: inviteSnap.data()?.joinedAt ?? null,
+            builtForMemberId,
+            createdByAdminUid: inviteSnap.data()?.createdByAdminUid ?? request.auth?.uid ?? null,
+            createdAt: firestore_1.FieldValue.serverTimestamp(),
+        });
+    }
+    if (!builtForMemberId && role === 'parent' && parentSlot && parentSlot !== 'unknown') {
+        const ownerPatch = {};
+        if (parentSlot === 'father')
+            ownerPatch.treeFatherMemberId = token;
+        if (parentSlot === 'mother')
+            ownerPatch.treeMotherMemberId = token;
+        if (Object.keys(ownerPatch).length) {
+            batch.set(db.collection('users').doc(treeOwnerUid), ownerPatch, { merge: true });
+        }
+    }
+    await batch.commit();
+    return {
+        ok: true,
+        token,
+        treeOwnerUid,
+        builtForMemberId,
+        role,
+        inviteeName,
+    };
+});
+/**
+ * Admin removes an existing family member / connection from a user's tree.
+ */
+exports.adminRemoveFamilyMemberFromTree = (0, https_1.onCall)(async (request) => {
+    await requireTreeBuilderAdmin(request.auth?.uid);
+    const treeOwnerUid = String(request.data?.treeOwnerUid ?? '').trim();
+    const builtForMemberId = String(request.data?.builtForMemberId ?? '').trim() || null;
+    const token = String(request.data?.token ?? '').trim();
+    if (!treeOwnerUid)
+        throw new https_1.HttpsError('invalid-argument', 'Missing tree owner.');
+    if (!token)
+        throw new https_1.HttpsError('invalid-argument', 'Missing family member id.');
+    if (token.startsWith('inviter-') || token === 'self') {
+        throw new https_1.HttpsError('failed-precondition', 'This connection cannot be removed from here.');
+    }
+    const memberRef = familyMemberRef(treeOwnerUid, token, builtForMemberId);
+    const inviteRef = db.collection('invitations').doc(token);
+    const mergeRef = db.collection('treeMergeRequests').doc(token);
+    const subtreeRoot = db
+        .collection('users')
+        .doc(treeOwnerUid)
+        .collection('memberTrees')
+        .doc(token);
+    const [memberSnap, inviteSnap, ownerSnap] = await Promise.all([
+        memberRef.get(),
+        inviteRef.get(),
+        db.collection('users').doc(treeOwnerUid).get(),
+    ]);
+    if (!memberSnap.exists && !inviteSnap.exists) {
+        throw new https_1.HttpsError('not-found', 'Family member was not found on this tree.');
+    }
+    if (inviteSnap.exists) {
+        const invite = inviteSnap.data() ?? {};
+        if (String(invite.inviterUid ?? '') && String(invite.inviterUid) !== treeOwnerUid) {
+            // Allow remove when invitation is missing/mismatched but member doc lives on this tree.
+            if (!memberSnap.exists) {
+                throw new https_1.HttpsError('permission-denied', 'This connection does not belong to the selected tree.');
+            }
+        }
+        const joinedUid = invite.joinedUid != null ? String(invite.joinedUid).trim() : '';
+        if (joinedUid && joinedUid === treeOwnerUid) {
+            throw new https_1.HttpsError('failed-precondition', 'You cannot remove the tree owner.');
+        }
+    }
+    const batch = db.batch();
+    if (inviteSnap.exists)
+        batch.delete(inviteRef);
+    if (memberSnap.exists)
+        batch.delete(memberRef);
+    batch.delete(mergeRef);
+    if (ownerSnap.exists) {
+        const owner = ownerSnap.data() ?? {};
+        const ownerPatch = {};
+        if (owner.treeFatherMemberId === token)
+            ownerPatch.treeFatherMemberId = firestore_1.FieldValue.delete();
+        if (owner.treeMotherMemberId === token)
+            ownerPatch.treeMotherMemberId = firestore_1.FieldValue.delete();
+        if (Object.keys(ownerPatch).length) {
+            batch.set(db.collection('users').doc(treeOwnerUid), ownerPatch, { merge: true });
+        }
+    }
+    await batch.commit();
+    // Best-effort cleanup of any admin-built sub-tree under this member.
+    try {
+        const subtreeMembers = await subtreeRoot.collection('familyMembers').get();
+        if (!subtreeMembers.empty) {
+            const chunk = db.batch();
+            subtreeMembers.docs.forEach((d) => chunk.delete(d.ref));
+            chunk.delete(subtreeRoot);
+            await chunk.commit();
+        }
+        else {
+            const subtreeSnap = await subtreeRoot.get();
+            if (subtreeSnap.exists)
+                await subtreeRoot.delete();
+        }
+    }
+    catch {
+        // Non-fatal: member link already removed from the active tree.
+    }
+    return { ok: true, token, treeOwnerUid, builtForMemberId };
 });
 //# sourceMappingURL=adminTreeBuild.js.map

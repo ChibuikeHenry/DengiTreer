@@ -13,8 +13,29 @@ import AdminPageToolbar from '../components/AdminPageToolbar'
 import { useUserFamilyTree, type AdminTreeMember } from '../lib/useUserFamilyTree'
 import { useMemberSubtree } from '../lib/useMemberSubtree'
 import { IconTree } from '../components/AdminNavIcons'
-import { adminCreateFamilyMemberForTree } from '../lib/adminTreeBuildApi'
+import {
+  adminCreateFamilyMemberForTree,
+  adminRemoveFamilyMemberFromTree,
+  adminUpdateFamilyMemberForTree,
+} from '../lib/adminTreeBuildApi'
 import { type AddRoleType } from '../lib/mapAnchorRelative'
+
+function roleToAddType(rawRole: string): AddRoleType {
+  const role = rawRole.toLowerCase().trim()
+  if (role === 'grandparent' || role === 'great-grandparent') return 'grandparent'
+  if (role === 'father' || role === 'mother' || role === 'parent') return 'parent'
+  if (role === 'sibling') return 'sibling'
+  if (role === 'spouse') return 'spouse'
+  if (role === 'child') return 'child'
+  return 'parent'
+}
+
+function canEditTreeMember(member: AdminTreeMember | null | undefined): boolean {
+  if (!member || member.isSelf) return false
+  if (member.editable === false) return false
+  if (member.id.startsWith('inviter-')) return false
+  return true
+}
 
 export type TreeRequest = {
   id: string
@@ -139,6 +160,9 @@ export default function CreateFamilyTreePage() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>('self')
 
   const [activeAddModalRole, setActiveAddModalRole] = useState<AddRoleType | null>(null)
+  const [editingMember, setEditingMember] = useState<AdminTreeMember | null>(null)
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [quickActionsMenuOpen, setQuickActionsMenuOpen] = useState(false)
 
   const activeFocus: BuildFocus | null = focusStack.length
@@ -285,6 +309,8 @@ export default function CreateFamilyTreePage() {
     setFocusStack([])
     setSelectedMemberId('self')
     setActiveAddModalRole(null)
+    setEditingMember(null)
+    setActionError(null)
   }
 
   function currentHostUid(): string {
@@ -293,8 +319,18 @@ export default function CreateFamilyTreePage() {
     return activeFocus.hostUid
   }
 
-  /** Click any person → start building THEIR tree (claimed account or unclaimed sub-tree). */
+  /** Click a person → select them for edit / remove / open-their-tree. */
   function handleSelectMember(member: AdminTreeMember) {
+    setActionError(null)
+    if (member.isSelf) {
+      setSelectedMemberId('self')
+      return
+    }
+    setSelectedMemberId(member.id)
+  }
+
+  /** Drill into this person's tree (claimed account or unclaimed sub-tree). */
+  function handleOpenMemberTree(member: AdminTreeMember) {
     if (member.isSelf) {
       setSelectedMemberId('self')
       return
@@ -330,6 +366,32 @@ export default function CreateFamilyTreePage() {
     setSelectedMemberId('self')
   }
 
+  async function handleRemoveMember(member: AdminTreeMember) {
+    if (!writeTarget || !canEditTreeMember(member)) return
+    const confirmed = window.confirm(
+      `Remove ${member.name} from this tree?\n\nThis deletes the connection${
+        member.claimed ? ' (their DengiTree account stays, but they leave this tree link)' : ''
+      }.`,
+    )
+    if (!confirmed) return
+
+    setRemovingMemberId(member.id)
+    setActionError(null)
+    try {
+      await adminRemoveFamilyMemberFromTree({
+        treeOwnerUid: writeTarget.treeOwnerUid,
+        builtForMemberId: writeTarget.builtForMemberId,
+        token: member.id,
+      })
+      setSelectedMemberId('self')
+      setEditingMember(null)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not remove this connection.')
+    } finally {
+      setRemovingMemberId(null)
+    }
+  }
+
   function handleFocusBack() {
     setFocusStack((prev) => prev.slice(0, -1))
     setSelectedMemberId('self')
@@ -357,6 +419,14 @@ export default function CreateFamilyTreePage() {
             onFocusBack={handleFocusBack}
             onSelectMember={handleSelectMember}
             onSelectSelf={() => setSelectedMemberId('self')}
+            onOpenMemberTree={handleOpenMemberTree}
+            onEditMember={(member) => {
+              setActionError(null)
+              setEditingMember(member)
+            }}
+            onRemoveMember={(member) => void handleRemoveMember(member)}
+            removingMemberId={removingMemberId}
+            actionError={actionError}
             onBack={leaveBuilder}
             onOpenAddModal={(role) => setActiveAddModalRole(role)}
             quickActionsOpen={quickActionsMenuOpen}
@@ -937,6 +1007,20 @@ export default function CreateFamilyTreePage() {
           }}
         />
       ) : null}
+
+      {editingMember && buildingTreeForUser && activeTreeUser && writeTarget ? (
+        <AddRelativeModal
+          role={roleToAddType(editingMember.rawRole)}
+          focusName={activeTreeUser.name}
+          treeOwnerUid={writeTarget.treeOwnerUid}
+          builtForMemberId={writeTarget.builtForMemberId}
+          editingMember={editingMember}
+          onClose={() => setEditingMember(null)}
+          onCreated={() => {
+            setEditingMember(null)
+          }}
+        />
+      ) : null}
     </>
   )
 }
@@ -1061,6 +1145,11 @@ function TreeBuilderCanvasView({
   onFocusBack,
   onSelectMember,
   onSelectSelf,
+  onOpenMemberTree,
+  onEditMember,
+  onRemoveMember,
+  removingMemberId,
+  actionError,
   onBack,
   onOpenAddModal,
   quickActionsOpen,
@@ -1076,6 +1165,11 @@ function TreeBuilderCanvasView({
   onFocusBack: () => void
   onSelectMember: (member: AdminTreeMember) => void
   onSelectSelf: () => void
+  onOpenMemberTree: (member: AdminTreeMember) => void
+  onEditMember: (member: AdminTreeMember) => void
+  onRemoveMember: (member: AdminTreeMember) => void
+  removingMemberId: string | null
+  actionError: string | null
   onBack: () => void
   onOpenAddModal: (role: AddRoleType) => void
   quickActionsOpen: boolean
@@ -1165,13 +1259,29 @@ function TreeBuilderCanvasView({
           color: '#163706',
         }}
       >
-        Click any person to <strong>build their tree</strong>
+        Click a person to <strong>select</strong> them, then use Quick Actions to
+        <strong> edit</strong>, <strong>remove</strong>, or <strong>open their tree</strong>
         {focusKind === 'member' ? ' (unclaimed profile — admin sub-tree)' : ''}.
         Currently building for: <strong>{anchorLabel}</strong>
-        {selectedMember && !selectedMember.isSelf
-          ? ` · Tip: click ${selectedMember.name} again from another view to open theirs`
-          : null}
+        {selectedMember && !selectedMember.isSelf ? ` · Selected: ${selectedMember.name}` : null}
       </div>
+
+      {actionError ? (
+        <div
+          style={{
+            background: '#fee2e2',
+            color: '#991b1b',
+            border: '1px solid #fecaca',
+            borderRadius: '10px',
+            padding: '0.65rem 0.9rem',
+            fontSize: '0.82rem',
+            fontWeight: 600,
+          }}
+          role="alert"
+        >
+          {actionError}
+        </div>
+      ) : null}
 
       {/* Main Builder Grid: Canvas & Quick Actions */}
       <div
@@ -1686,6 +1796,72 @@ function TreeBuilderCanvasView({
               ) : null}
             </div>
 
+            {selectedMember && !selectedMember.isSelf ? (
+              <div
+                style={{
+                  border: '1px solid #d0dfbe',
+                  borderRadius: '12px',
+                  background: '#ffffff',
+                  padding: '0.85rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.5rem',
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', color: '#5c6456', fontWeight: 700 }}>
+                  Selected connection
+                </div>
+                <strong style={{ fontSize: '0.9rem', color: '#163706' }}>{selectedMember.name}</strong>
+                <span style={{ fontSize: '0.78rem', color: '#5c6456' }}>
+                  {selectedMember.relationship}
+                  {selectedMember.claimed ? ' · Claimed' : ' · Unclaimed'}
+                </span>
+
+                {canEditTreeMember(selectedMember) ? (
+                  <>
+                    <QuickActionButton
+                      icon="✎"
+                      label="Edit connection"
+                      onClick={() => onEditMember(selectedMember)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onRemoveMember(selectedMember)}
+                      disabled={removingMemberId === selectedMember.id}
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem 0.85rem',
+                        border: '1px solid #fecaca',
+                        borderRadius: '12px',
+                        background: '#fff5f5',
+                        color: '#991b1b',
+                        fontWeight: 700,
+                        fontSize: '0.85rem',
+                        cursor:
+                          removingMemberId === selectedMember.id ? 'wait' : 'pointer',
+                        opacity: removingMemberId === selectedMember.id ? 0.7 : 1,
+                      }}
+                    >
+                      {removingMemberId === selectedMember.id
+                        ? 'Removing…'
+                        : 'Remove connection'}
+                    </button>
+                  </>
+                ) : (
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
+                    This link is inferred from another tree and can’t be edited here. Open their
+                    tree to manage members under that account.
+                  </p>
+                )}
+
+                <QuickActionButton
+                  icon="🌳"
+                  label={`Open ${selectedMember.name.split(' ')[0]}'s tree`}
+                  onClick={() => onOpenMemberTree(selectedMember)}
+                />
+              </div>
+            ) : null}
+
             {/* Other Quick Action Buttons */}
             <QuickActionButton icon="🍃" label="View Full Tree" onClick={() => {}} />
             <QuickActionButton icon="📥" label="Download Tree" onClick={() => {}} />
@@ -1755,9 +1931,7 @@ function CanvasMemberPill({
       title={
         isSelf
           ? `${member.name} (current tree)`
-          : member.claimed
-            ? `Build tree for ${member.name} (claimed account)`
-            : `Build tree for ${member.name}`
+          : `Select ${member.name} to edit, remove, or open their tree`
       }
       style={{
         background: isSelf ? '#163706' : '#ffffff',
@@ -1873,12 +2047,13 @@ function todayIsoDate() {
   return new Date().toISOString().slice(0, 10)
 }
 
-/* Modal for Admin to Add Relative for the focused person */
+/* Modal for Admin to Add / Edit Relative for the focused person */
 function AddRelativeModal({
   role,
   focusName,
   treeOwnerUid,
   builtForMemberId,
+  editingMember = null,
   onClose,
   onCreated,
 }: {
@@ -1886,27 +2061,60 @@ function AddRelativeModal({
   focusName: string
   treeOwnerUid: string
   builtForMemberId: string | null
+  editingMember?: AdminTreeMember | null
   onClose: () => void
   onCreated: () => void
 }) {
-  const [firstName, setFirstName] = useState('')
-  const [middleName, setMiddleName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [dob, setDob] = useState('')
-  const [dateOfDeath, setDateOfDeath] = useState('')
-  const [gender, setGender] = useState('')
-  const [status, setStatus] = useState<'living' | 'deceased'>('living')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
-  const [bio, setBio] = useState('')
-  const [occupation, setOccupation] = useState('')
-  const [educationLevel, setEducationLevel] = useState('')
-  const [maritalStatus, setMaritalStatus] = useState('')
-  const [anniversaryDate, setAnniversaryDate] = useState('')
-  const [parentSlot, setParentSlot] = useState<'father' | 'mother' | 'unknown'>('father')
-  const [parentKind, setParentKind] = useState<'biological' | 'step' | 'adoptive'>('biological')
-  const [lineageSide, setLineageSide] = useState<'paternal' | 'maternal'>('paternal')
-  const [siblingRelationship, setSiblingRelationship] = useState('brother')
+  const isEdit = Boolean(editingMember)
+
+  const splitName = (full: string) => {
+    const parts = full.trim().split(/\s+/).filter(Boolean)
+    if (parts.length === 0) return { first: '', middle: '', last: '' }
+    if (parts.length === 1) return { first: parts[0], middle: '', last: '' }
+    if (parts.length === 2) return { first: parts[0], middle: '', last: parts[1] }
+    return { first: parts[0], middle: parts.slice(1, -1).join(' '), last: parts[parts.length - 1] }
+  }
+
+  const initialNames = editingMember
+    ? {
+        first: editingMember.firstName?.trim() || splitName(editingMember.name).first,
+        middle: editingMember.middleName?.trim() || splitName(editingMember.name).middle,
+        last: editingMember.lastName?.trim() || splitName(editingMember.name).last,
+      }
+    : { first: '', middle: '', last: '' }
+
+  const [firstName, setFirstName] = useState(initialNames.first)
+  const [middleName, setMiddleName] = useState(initialNames.middle)
+  const [lastName, setLastName] = useState(initialNames.last)
+  const [dob, setDob] = useState(editingMember?.dateOfBirth || '')
+  const [dateOfDeath, setDateOfDeath] = useState(editingMember?.dateOfDeath || '')
+  const [gender, setGender] = useState(editingMember?.gender || '')
+  const [status, setStatus] = useState<'living' | 'deceased'>(
+    editingMember?.memberStatus === 'deceased' ? 'deceased' : 'living',
+  )
+  const [phone, setPhone] = useState(editingMember?.phone || '')
+  const [email, setEmail] = useState(editingMember?.email || '')
+  const [bio, setBio] = useState(editingMember?.bio || '')
+  const [occupation, setOccupation] = useState(editingMember?.occupation || '')
+  const [educationLevel, setEducationLevel] = useState(editingMember?.educationLevel || '')
+  const [maritalStatus, setMaritalStatus] = useState(editingMember?.maritalStatus || '')
+  const [anniversaryDate, setAnniversaryDate] = useState(editingMember?.anniversaryDate || '')
+  const [parentSlot, setParentSlot] = useState<'father' | 'mother' | 'unknown'>(
+    editingMember?.parentSlot === 'mother' || editingMember?.parentSlot === 'unknown'
+      ? editingMember.parentSlot
+      : 'father',
+  )
+  const [parentKind, setParentKind] = useState<'biological' | 'step' | 'adoptive'>(
+    editingMember?.parentKind === 'step' || editingMember?.parentKind === 'adoptive'
+      ? editingMember.parentKind
+      : 'biological',
+  )
+  const [lineageSide, setLineageSide] = useState<'paternal' | 'maternal'>(
+    editingMember?.lineageSide === 'maternal' ? 'maternal' : 'paternal',
+  )
+  const [siblingRelationship, setSiblingRelationship] = useState(
+    editingMember?.siblingRelationship || 'brother',
+  )
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1935,34 +2143,49 @@ function AddRelativeModal({
     setSubmitting(true)
     setError(null)
 
+    const payload = {
+      treeOwnerUid,
+      builtForMemberId,
+      role,
+      firstName: firstName.trim(),
+      middleName: middleName.trim(),
+      lastName: lastName.trim(),
+      inviteeEmail: email.trim().toLowerCase() || null,
+      phone: phone.trim() || null,
+      memberStatus: status,
+      gender: gender.trim() || null,
+      bio: bio.trim() || null,
+      dateOfBirth: dob.trim() || null,
+      dateOfDeath: status === 'deceased' ? dateOfDeath.trim() || null : null,
+      occupation: occupation.trim() || null,
+      educationLevel: educationLevel.trim() || null,
+      maritalStatus: role === 'spouse' ? maritalStatus.trim() || null : null,
+      anniversaryDate: role === 'spouse' ? anniversaryDate.trim() || null : null,
+      parentSlot: role === 'parent' || role === 'grandparent' ? parentSlot : null,
+      parentKind: role === 'parent' ? parentKind : null,
+      lineageSide: role === 'grandparent' ? lineageSide : null,
+      siblingRelationship: role === 'sibling' ? siblingRelationship : null,
+    } as const
+
     try {
-      await adminCreateFamilyMemberForTree({
-        treeOwnerUid,
-        builtForMemberId,
-        role,
-        firstName: firstName.trim(),
-        middleName: middleName.trim(),
-        lastName: lastName.trim(),
-        inviteeEmail: email.trim().toLowerCase() || null,
-        phone: phone.trim() || null,
-        memberStatus: status,
-        gender: gender.trim() || null,
-        bio: bio.trim() || null,
-        dateOfBirth: dob.trim() || null,
-        dateOfDeath: status === 'deceased' ? dateOfDeath.trim() || null : null,
-        occupation: occupation.trim() || null,
-        educationLevel: educationLevel.trim() || null,
-        maritalStatus: role === 'spouse' ? maritalStatus.trim() || null : null,
-        anniversaryDate: role === 'spouse' ? anniversaryDate.trim() || null : null,
-        parentSlot: role === 'parent' || role === 'grandparent' ? parentSlot : null,
-        parentKind: role === 'parent' ? parentKind : null,
-        lineageSide: role === 'grandparent' ? lineageSide : null,
-        siblingRelationship: role === 'sibling' ? siblingRelationship : null,
-      })
+      if (isEdit && editingMember) {
+        await adminUpdateFamilyMemberForTree({
+          ...payload,
+          token: editingMember.id,
+        })
+      } else {
+        await adminCreateFamilyMemberForTree(payload)
+      }
       onCreated()
     } catch (err: unknown) {
-      console.warn('Error adding family member:', err)
-      setError(err instanceof Error ? err.message : 'Failed to add relative.')
+      console.warn(isEdit ? 'Error updating family member:' : 'Error adding family member:', err)
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEdit
+            ? 'Failed to update relative.'
+            : 'Failed to add relative.',
+      )
     } finally {
       setSubmitting(false)
     }
@@ -2001,10 +2224,14 @@ function AddRelativeModal({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem' }}>
           <div>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#163706' }}>
-              Add {roleTitleMap[role]} for {focusName}
+              {isEdit
+                ? `Edit ${roleTitleMap[role]}`
+                : `Add ${roleTitleMap[role]} for ${focusName}`}
             </h3>
             <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
-              Fill the same details users enter when adding a family member. You can edit later.
+              {isEdit
+                ? 'Update this connection’s details and relationship fields.'
+                : 'Fill the same details users enter when adding a family member. You can edit or remove later.'}
             </p>
           </div>
           <button
@@ -2398,7 +2625,13 @@ function AddRelativeModal({
                 opacity: submitting ? 0.7 : 1,
               }}
             >
-              {submitting ? 'Adding…' : `Add ${roleTitleMap[role]}`}
+              {submitting
+                ? isEdit
+                  ? 'Saving…'
+                  : 'Adding…'
+                : isEdit
+                  ? 'Save changes'
+                  : `Add ${roleTitleMap[role]}`}
             </button>
           </div>
         </form>

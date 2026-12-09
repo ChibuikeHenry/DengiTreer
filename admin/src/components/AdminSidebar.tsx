@@ -45,6 +45,7 @@ const navItems: NavItem[] = [
     permission: 'manage_invitations',
   },
   { to: '/concessions', label: 'Concession Review', icon: IconCalendar, permission: null },
+  { to: '/support-tickets', label: 'Support Tickets', icon: IconMail, permission: null },
   { to: '/privacy', label: 'Privacy & Safety', icon: IconFolder, permission: 'manage_privacy' },
   { to: '/settings', label: 'Settings', icon: IconSettings, permission: null },
 ]

@@ -182,6 +182,13 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Support tickets + linked chats/support_{ticketId} (created via Cloud Functions).
+    match /supportTickets/{ticketId} {
+      allow read, write: if isAdmin();
+      allow read: if isAuthed() && resource.data.uid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
     // Public view-only family tree snapshots (created by ensureTreeShareLink).
     match /treePublicShares/{token} {
       allow read: if resource.data.enabled == true;
@@ -201,18 +208,26 @@ service cloud.firestore {
         || chatId.matches('.+_' + request.auth.uid + '$');
     }
 
+    function isPlatformBroadcastChat(chatId) {
+      return chatId == 'platform_broadcast';
+    }
+
     match /chats/{chatId} {
       allow read, write: if isAdmin();
 
-      // Allow probing a missing direct-chat doc so clients can create it.
+      // Platform announcements: every signed-in user can read the shared channel.
       allow get: if isAuthed() && (
-        (resource == null && isDirectChatIdForMe(chatId))
+        isPlatformBroadcastChat(chatId)
+        || (resource == null && isDirectChatIdForMe(chatId))
         || (resource != null && request.auth.uid in resource.data.participantIds)
       );
 
       allow list: if isAuthed()
         && resource != null
-        && request.auth.uid in resource.data.participantIds;
+        && (
+          isPlatformBroadcastChat(chatId)
+          || request.auth.uid in resource.data.participantIds
+        );
 
       allow create: if isAuthed()
         && isDirectChatIdForMe(chatId)
@@ -235,9 +250,14 @@ service cloud.firestore {
 
         allow read: if isAuthed()
           && exists(/databases/$(database)/documents/chats/$(chatId))
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+          && (
+            isPlatformBroadcastChat(chatId)
+            || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
+          );
 
+        // Users never post to broadcast; admins post via Cloud Functions (Admin SDK).
         allow create: if isAuthed()
+          && !isPlatformBroadcastChat(chatId)
           && exists(/databases/$(database)/documents/chats/$(chatId))
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && request.resource.data.senderId == request.auth.uid

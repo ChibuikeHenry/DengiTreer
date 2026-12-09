@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { isChatEnabled, profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
 import DashboardTreeSearch from './DashboardTreeSearch'
+import NotificationBell from './NotificationBell'
 import ProfileAvatar from './ProfileAvatar'
 
 type IconProps = SVGProps<SVGSVGElement>
@@ -308,12 +309,15 @@ export default function DashboardLayout({
           <DashboardTreeSearch treeVersion={treeVersion} />
 
           <div className="dash-top-actions">
-            <button type="button" className="dash-icon-btn" aria-label="Notifications">
-              {DashIcons.bell()}
-            </button>
-            <button type="button" className="dash-icon-btn" aria-label="Help">
+            <NotificationBell />
+            <Link
+              to="/home/support"
+              className="dash-support-btn"
+              title="Request support"
+            >
               {DashIcons.help()}
-            </button>
+              <span>Request support</span>
+            </Link>
             <div className="dash-user-menu">
               <Link
                 to="/home/profile"

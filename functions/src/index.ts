@@ -1270,7 +1270,16 @@ export {
   revokeAdminAccess,
   updateAdminPermissions,
 } from './adminAccounts'
-export { adminCreateFamilyMemberForTree } from './adminTreeBuild'
+export {
+  createSupportTicket,
+  sendSupportAdminMessage,
+  updateSupportTicketStatus,
+} from './supportTickets'
+export {
+  adminCreateFamilyMemberForTree,
+  adminUpdateFamilyMemberForTree,
+  adminRemoveFamilyMemberFromTree,
+} from './adminTreeBuild'
 export { untagSelfFromFamilyLibraryPhoto } from './familyLibraryUntag'
 export { initializePremiumPayment, verifyPremiumPayment } from './premiumPayments'
 export {

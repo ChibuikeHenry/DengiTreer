@@ -19,6 +19,7 @@ import PeoplePage from './pages/PeoplePage'
 import PhotosPage from './pages/PhotosPage'
 import ProfilePage from './pages/ProfilePage'
 import SettingsPage from './pages/SettingsPage'
+import SupportPage from './pages/SupportPage'
 import BuildMyTreePage from './pages/BuildMyTreePage'
 import CleanUpMyTreePage from './pages/CleanUpMyTreePage'
 import PublicSharedTreePage from './pages/PublicSharedTreePage'
@@ -79,6 +80,8 @@ export default function App() {
             <Route path="clean-up-my-tree" element={<CleanUpMyTreePage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="support" element={<SupportPage />} />
+            <Route path="support/:ticketId" element={<SupportPage />} />
             <Route path="premium" element={<PricingPage embedded />} />
             <Route path="concession" element={<ConcessionRequestPage embedded />} />
             <Route path="merge/exists" element={<MergeExistsPage />} />

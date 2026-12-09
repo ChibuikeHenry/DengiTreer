@@ -10,12 +10,28 @@ export type AdminTreeMember = {
   relationship: string
   rawRole: string
   parentSlot?: 'father' | 'mother' | 'unknown' | null
+  parentKind?: 'biological' | 'step' | 'adoptive' | null
   lineageSide?: 'paternal' | 'maternal' | null
+  siblingRelationship?: string | null
+  firstName?: string | null
+  middleName?: string | null
+  lastName?: string | null
+  gender?: string | null
+  phone?: string | null
+  bio?: string | null
+  dateOfBirth?: string | null
+  dateOfDeath?: string | null
+  occupation?: string | null
+  educationLevel?: string | null
+  maritalStatus?: string | null
+  anniversaryDate?: string | null
   memberStatus: 'living' | 'deceased'
   claimed: boolean
   claimedByUid: string | null
   targetTreeUid: string | null
   addedDate: string
+  /** True when this node is a real familyMembers/invitation doc that admin can edit/remove. */
+  editable?: boolean
   isSelf?: boolean
 }
 
@@ -281,12 +297,27 @@ export function useUserFamilyTree(uid: string | null) {
             relationship: displayRole,
             rawRole,
             parentSlot: m.parentSlot || null,
+            parentKind: m.parentKind || null,
             lineageSide: m.lineageSide || null,
+            siblingRelationship: m.siblingRelationship || null,
+            firstName: m.firstName || m.inviteeFirstName || null,
+            middleName: m.middleName || m.inviteeMiddleName || null,
+            lastName: m.lastName || m.inviteeLastName || null,
+            gender: m.gender || null,
+            phone: m.phone || null,
+            bio: m.bio || null,
+            dateOfBirth: m.dateOfBirth || null,
+            dateOfDeath: m.dateOfDeath || null,
+            occupation: m.occupation || null,
+            educationLevel: m.educationLevel || null,
+            maritalStatus: m.maritalStatus || null,
+            anniversaryDate: m.anniversaryDate || null,
             memberStatus: m.memberStatus === 'deceased' ? 'deceased' : 'living',
             claimed,
             claimedByUid,
             targetTreeUid,
             addedDate: formatDate(m.createdAt),
+            editable: Boolean(m.id) && !String(m.id).startsWith('inviter-'),
           })
         }
       }

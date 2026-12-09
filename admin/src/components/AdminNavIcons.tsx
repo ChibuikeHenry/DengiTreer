@@ -148,3 +148,18 @@ export function IconCalendar({ size = 18 }: IconProps) {
     </svg>
   )
 }
+
+export function IconBroadcast({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 12h2M18 12h2M7.5 7.5l1.4 1.4M15.1 15.1l1.4 1.4M7.5 16.5l1.4-1.4M15.1 8.9l1.4-1.4"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="12" r="2.25" stroke="currentColor" strokeWidth="1.75" />
+      <circle cx="12" cy="12" r="6" stroke="currentColor" strokeWidth="1.75" />
+    </svg>
+  )
+}

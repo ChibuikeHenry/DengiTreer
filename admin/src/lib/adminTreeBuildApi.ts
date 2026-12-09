@@ -1,7 +1,7 @@
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 
-export type AdminCreateFamilyMemberInput = {
+export type AdminFamilyMemberInput = {
   treeOwnerUid: string
   /** When set, write under users/{treeOwnerUid}/memberTrees/{builtForMemberId}/familyMembers */
   builtForMemberId?: string | null
@@ -29,10 +29,16 @@ export type AdminCreateFamilyMemberInput = {
   educationLevel?: string | null
 }
 
+export type AdminCreateFamilyMemberInput = AdminFamilyMemberInput
+
+export type AdminUpdateFamilyMemberInput = AdminFamilyMemberInput & {
+  token: string
+}
+
 export type AdminCreateFamilyMemberResult = {
   ok: boolean
   token: string
-  joinUrl: string
+  joinUrl?: string
   treeOwnerUid: string
   builtForMemberId?: string | null
   role: string
@@ -43,6 +49,16 @@ const adminCreateFamilyMemberForTreeFn = httpsCallable<
   AdminCreateFamilyMemberInput,
   AdminCreateFamilyMemberResult
 >(functions, 'adminCreateFamilyMemberForTree')
+
+const adminUpdateFamilyMemberForTreeFn = httpsCallable<
+  AdminUpdateFamilyMemberInput,
+  AdminCreateFamilyMemberResult
+>(functions, 'adminUpdateFamilyMemberForTree')
+
+const adminRemoveFamilyMemberFromTreeFn = httpsCallable<
+  { treeOwnerUid: string; builtForMemberId?: string | null; token: string },
+  { ok: boolean; token: string }
+>(functions, 'adminRemoveFamilyMemberFromTree')
 
 function callableErrorMessage(err: unknown, fallback: string): string {
   if (typeof err === 'object' && err && 'message' in err) {
@@ -59,5 +75,27 @@ export async function adminCreateFamilyMemberForTree(input: AdminCreateFamilyMem
     return result.data
   } catch (err) {
     throw new Error(callableErrorMessage(err, 'Could not add family member.'))
+  }
+}
+
+export async function adminUpdateFamilyMemberForTree(input: AdminUpdateFamilyMemberInput) {
+  try {
+    const result = await adminUpdateFamilyMemberForTreeFn(input)
+    return result.data
+  } catch (err) {
+    throw new Error(callableErrorMessage(err, 'Could not update family member.'))
+  }
+}
+
+export async function adminRemoveFamilyMemberFromTree(input: {
+  treeOwnerUid: string
+  builtForMemberId?: string | null
+  token: string
+}) {
+  try {
+    const result = await adminRemoveFamilyMemberFromTreeFn(input)
+    return result.data
+  } catch (err) {
+    throw new Error(callableErrorMessage(err, 'Could not remove family member.'))
   }
 }

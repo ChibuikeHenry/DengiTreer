@@ -87,4 +87,5 @@ export const ROUTE_PERMISSIONS: Record<string, AdminPermission | null> = {
   '/profile-claims': 'manage_claims',
   '/privacy': 'manage_privacy',
   '/concessions': null,
+  '/support-tickets': null,
 }

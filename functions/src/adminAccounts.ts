@@ -70,7 +70,7 @@ function callerHasPermission(user: UserRecord, permission: AdminPermission): boo
   return perms.includes(permission)
 }
 
-async function requireAdminCaller(uid: string | undefined) {
+export async function requireAdminCaller(uid: string | undefined) {
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in to continue.')
   const user = await loadCallerAuth(uid)
   if (!callerIsAdmin(user)) {
