@@ -25,7 +25,7 @@ const userActions = [
 ] as const
 
 const treeActions = [
-  { label: 'Edit Family Tree', to: '/create-family-tree' },
+  { label: 'Create Family Tree', to: '/create-family-tree' },
   { label: 'Add New User', to: '/add-user' },
   { label: 'Send Invitation', to: '/invitations' },
   { label: 'Export Trees', to: '/family-trees' },

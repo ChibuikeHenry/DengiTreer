@@ -22,14 +22,25 @@ export default function ForgotPasswordPage() {
     setSent(false)
     setBusy(true)
     try {
-      const continueUrl =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/login`
-          : 'https://dengitree-admin.web.app/login'
-      await sendPasswordResetEmail(auth, email.trim(), { url: continueUrl })
+      // Do not pass ActionCodeSettings.continueUrl until dengitree-admin.web.app
+      // is on Firebase Auth → Authorized domains (otherwise sendOobCode returns 400
+      // UNAUTHORIZED_DOMAIN). Default Firebase reset page still works.
+      await sendPasswordResetEmail(auth, email.trim())
       setSent(true)
-    } catch {
-      setError('Could not send reset email. Check the address and try again.')
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : ''
+      if (code === 'auth/user-not-found' || code === 'auth/invalid-email') {
+        setError('Could not send reset email. Check the address and try again.')
+      } else if (code === 'auth/unauthorized-continue-uri') {
+        setError(
+          'Password reset is misconfigured (admin domain not allowlisted). Contact support.',
+        )
+      } else {
+        setError('Could not send reset email. Check the address and try again.')
+      }
     } finally {
       setBusy(false)
     }

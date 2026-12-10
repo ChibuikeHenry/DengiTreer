@@ -464,7 +464,7 @@ export default function CreateFamilyTreePage() {
   return (
     <>
       <AdminPageToolbar
-        title="Edit Family Tree"
+        title="Create Family Tree"
         subtitle="Open a request and edit that user’s tree — add, update, or remove relatives for the right person."
       />
 
@@ -536,14 +536,7 @@ export default function CreateFamilyTreePage() {
             </div>
 
             {/* Two-Column Grid: List & Selected Request */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '360px 1fr',
-                gap: '1.25rem',
-                alignItems: 'start',
-              }}
-            >
+            <div className="dt-tree-requests-grid">
               {/* Left Column: Request List */}
               <div
                 style={{
@@ -811,13 +804,7 @@ export default function CreateFamilyTreePage() {
                   </div>
 
                   {/* Grid Cards for Request Details */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: '1rem',
-                    }}
-                  >
+                  <div className="dt-tree-detail-grid">
                     {/* User Information */}
                     <div
                       style={{
@@ -1355,80 +1342,51 @@ function TreeBuilderCanvasView({
       ) : null}
 
       {/* Main Builder Grid: Canvas & Quick Actions */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 280px',
-          gap: '1.25rem',
-          minHeight: '540px',
-        }}
-      >
+      <div className="dt-tree-builder-grid">
         {/* Interactive Tree Canvas */}
         <div
+          className="dt-tree-builder-canvas"
           style={{
             background: '#f6fae2',
             border: '1px solid #d0dfbe',
             borderRadius: '16px',
-            padding: '2rem',
+            padding: 'clamp(0.85rem, 3vw, 2rem)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
-            overflow: 'hidden',
           }}
         >
           {loading ? (
             <div style={{ color: '#5c6456', fontSize: '0.9rem' }}>Loading family tree data…</div>
           ) : members.length <= 1 ? (
             /* Standard Initial Tree Star Layout from Design Screenshots */
-            <div
-              style={{
-                position: 'relative',
-                width: '380px',
-                height: '380px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {/* Connecting Lines */}
+            <div className="dt-tree-star">
               <svg
+                viewBox="0 0 380 380"
+                preserveAspectRatio="xMidYMid meet"
                 style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
               >
-                {/* Top line to Parent */}
                 <line x1="190" y1="190" x2="190" y2="70" stroke="#7e9c6b" strokeWidth="2" />
-                {/* Left line to Sibling */}
                 <line x1="190" y1="190" x2="70" y2="190" stroke="#7e9c6b" strokeWidth="2" />
-                {/* Right line to Spouse */}
                 <line x1="190" y1="190" x2="310" y2="190" stroke="#7e9c6b" strokeWidth="2" />
-                {/* Bottom line to Child */}
                 <line x1="190" y1="190" x2="190" y2="310" stroke="#7e9c6b" strokeWidth="2" />
               </svg>
 
-              {/* Center User Node */}
               <button
                 type="button"
                 onClick={onSelectSelf}
+                className="dt-tree-star-node dt-tree-star-node--center"
                 style={{
-                  position: 'absolute',
-                  left: '150px',
-                  top: '150px',
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
                   background: '#163706',
                   color: '#ffffff',
                   fontWeight: 800,
-                  fontSize: '1.4rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  fontSize: 'clamp(0.95rem, 4vw, 1.4rem)',
                   boxShadow:
                     selectedMemberId === 'self' || selectedMember?.isSelf
                       ? '0 0 0 3px #fff, 0 0 0 6px #163706'
                       : '0 4px 12px rgba(22, 55, 6, 0.3)',
-                  zIndex: 2,
                   border: 'none',
                   cursor: 'pointer',
                 }}
@@ -1437,115 +1395,39 @@ function TreeBuilderCanvasView({
                 {userInitials}
               </button>
 
-              {/* Top: Add Parent Button */}
               <button
                 type="button"
                 onClick={() => onOpenAddModal('parent')}
-                style={{
-                  position: 'absolute',
-                  left: '150px',
-                  top: '30px',
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  border: '2px dashed #7e9c6b',
-                  color: '#163706',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  zIndex: 2,
-                }}
+                className="dt-tree-star-node dt-tree-star-node--top"
               >
-                <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>+</span>
                 <span>Add Parent</span>
               </button>
 
-              {/* Left: Add Sibling Button */}
               <button
                 type="button"
                 onClick={() => onOpenAddModal('sibling')}
-                style={{
-                  position: 'absolute',
-                  left: '30px',
-                  top: '150px',
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  border: '2px dashed #7e9c6b',
-                  color: '#163706',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  zIndex: 2,
-                }}
+                className="dt-tree-star-node dt-tree-star-node--left"
               >
-                <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>+</span>
                 <span>Add Sibling</span>
               </button>
 
-              {/* Right: Add Spouse Button */}
               <button
                 type="button"
                 onClick={() => onOpenAddModal('spouse')}
-                style={{
-                  position: 'absolute',
-                  left: '270px',
-                  top: '150px',
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  border: '2px dashed #7e9c6b',
-                  color: '#163706',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  zIndex: 2,
-                }}
+                className="dt-tree-star-node dt-tree-star-node--right"
               >
-                <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>+</span>
                 <span>Add Spouse</span>
               </button>
 
-              {/* Bottom: Add Child Button */}
               <button
                 type="button"
                 onClick={() => onOpenAddModal('child')}
-                style={{
-                  position: 'absolute',
-                  left: '150px',
-                  top: '270px',
-                  width: '80px',
-                  height: '80px',
-                  borderRadius: '50%',
-                  background: '#ffffff',
-                  border: '2px dashed #7e9c6b',
-                  color: '#163706',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  zIndex: 2,
-                }}
+                className="dt-tree-star-node dt-tree-star-node--bottom"
               >
-                <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>+</span>
+                <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>+</span>
                 <span>Add Child</span>
               </button>
             </div>
@@ -1726,6 +1608,7 @@ function TreeBuilderCanvasView({
 
         {/* Quick Actions Right Panel */}
         <div
+          className="dt-tree-builder-actions"
           style={{
             background: '#ffffff',
             border: '1px solid #d4d9cf',
@@ -1973,6 +1856,69 @@ function TreeBuilderCanvasView({
           </div>
         </div>
       </div>
+
+      {/* Sticky Edit / Delete on phones when a profile is selected */}
+      {selectedMember &&
+      (selectedMember.isSelf ? canEditFocusSelf : canEditTreeMember(selectedMember)) ? (
+        <div className="dt-tree-mobile-actions" role="region" aria-label="Selected profile actions">
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#5c6456' }}>
+            {selectedMember.name.replace(/\s*\(Self\)\s*$/i, '')}
+          </div>
+          <div className="dt-tree-mobile-actions-row">
+            <button
+              type="button"
+              onClick={() => onEditMember(selectedMember)}
+              style={{
+                border: '1px solid #c9dcb8',
+                borderRadius: '10px',
+                background: '#e8f0e3',
+                color: '#163706',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+              }}
+            >
+              Edit profile
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemoveMember(selectedMember)}
+              disabled={removingMemberId === selectedMember.id}
+              style={{
+                border: '1px solid #fecaca',
+                borderRadius: '10px',
+                background: '#fff5f5',
+                color: '#991b1b',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: removingMemberId === selectedMember.id ? 'wait' : 'pointer',
+                opacity: removingMemberId === selectedMember.id ? 0.7 : 1,
+              }}
+            >
+              {removingMemberId === selectedMember.id ? 'Deleting…' : 'Delete profile'}
+            </button>
+          </div>
+          {!selectedMember.isSelf ? (
+            <button
+              type="button"
+              onClick={() => onOpenMemberTree(selectedMember)}
+              style={{
+                width: '100%',
+                minHeight: 44,
+                border: '1px solid #d0dfbe',
+                borderRadius: '10px',
+                background: '#ffffff',
+                color: '#163706',
+                fontWeight: 700,
+                fontSize: '0.85rem',
+                cursor: 'pointer',
+              }}
+            >
+              Open their tree
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -2038,14 +1984,14 @@ function CanvasMemberPill({
   const initials = getInitials(member.name)
   const pillActionStyle: CSSProperties = {
     border: 'none',
-    borderRadius: '6px',
-    width: '26px',
-    height: '26px',
+    borderRadius: '8px',
+    width: '36px',
+    height: '36px',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
     cursor: removing ? 'wait' : 'pointer',
-    fontSize: '0.72rem',
+    fontSize: '0.85rem',
     fontWeight: 800,
     flexShrink: 0,
     opacity: removing ? 0.65 : 1,
@@ -2546,7 +2492,7 @@ function AddRelativeModal({
         <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
           <section>
             <h4 style={sectionTitleStyle}>1. Personal Information</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.65rem' }}>
+            <div className="dt-tree-form-3col">
               <div>
                 <label style={fieldLabelStyle}>First Name *</label>
                 <input
@@ -2676,7 +2622,7 @@ function AddRelativeModal({
                     ? `Choose which parent(s) this child belongs to under ${focusName}. Required when there are multiple spouses.`
                     : `Choose which shared parent(s) link this sibling to ${focusName} (full / half / step).`}
                 </p>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                <div className="dt-tree-form-2col">
                   <div>
                     <label style={fieldLabelStyle}>Father</label>
                     <select
@@ -2727,7 +2673,7 @@ function AddRelativeModal({
               </div>
             ) : null}
             {role === 'spouse' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              <div className="dt-tree-form-2col">
                 <div>
                   <label style={fieldLabelStyle}>Marital Status</label>
                   <select
@@ -2754,7 +2700,7 @@ function AddRelativeModal({
             ) : null}
 
             {role === 'parent' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              <div className="dt-tree-form-2col">
                 <div>
                   <label style={fieldLabelStyle}>Parent Type</label>
                   <select
@@ -2788,7 +2734,7 @@ function AddRelativeModal({
             ) : null}
 
             {role === 'grandparent' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              <div className="dt-tree-form-2col">
                 <div>
                   <label style={fieldLabelStyle}>Lineage Side</label>
                   <select
@@ -2853,7 +2799,7 @@ function AddRelativeModal({
             <h4 style={sectionTitleStyle}>
               3. Contact Information {status === 'living' ? '' : '(Optional)'}
             </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+            <div className="dt-tree-form-2col">
               <div>
                 <label style={fieldLabelStyle}>Phone Number</label>
                 <input
@@ -2879,7 +2825,7 @@ function AddRelativeModal({
 
           <section>
             <h4 style={sectionTitleStyle}>4. Additional Information (Optional)</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+            <div className="dt-tree-form-2col">
               <div>
                 <label style={fieldLabelStyle}>Occupation</label>
                 <select

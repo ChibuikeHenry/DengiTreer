@@ -267,13 +267,22 @@ export function useUserFamilyTree(uid: string | null) {
         combinedMap.set(ownerInfo.selfMember.id, ownerInfo.selfMember)
       }
 
-      const processRecord = (m: any, isInviterTree = false) => {
+      const processRecord = (
+        m: any,
+        opts: { isInviterTree?: boolean; requireInviterUidMatch?: boolean } = {},
+      ) => {
         if (!m || !m.id) return
+        const isInviterTree = Boolean(opts.isInviterTree)
+        const requireInviterUidMatch = Boolean(opts.requireInviterUidMatch)
 
         // Spouses/parents/etc. added while building someone else's sub-tree
         // (e.g. uncle's wife) must not appear on the tree owner's ego layout.
         const builtFor = String(m.builtForMemberId ?? '').trim()
         if (builtFor) return
+
+        const recordInviterUid = m.inviterUid != null ? String(m.inviterUid).trim() : ''
+        // inviterEmail matches can pull in invites owned by another account — skip those.
+        if (requireInviterUidMatch && recordInviterUid && recordInviterUid !== uid) return
 
         const originalRole = (m.role || 'member').toLowerCase().trim()
         let rawRole = originalRole
@@ -318,8 +327,13 @@ export function useUserFamilyTree(uid: string | null) {
         const idKey = claimedByUid || emailKey || m.id
         // Admin edit/delete APIs need the invitation / familyMembers doc id (token).
         const docToken = String(m.inviteToken || m.token || m.id || '').trim()
+        const ownedByThisTree =
+          !recordInviterUid || recordInviterUid === uid || !requireInviterUidMatch
         const editable =
-          !isInviterTree && Boolean(docToken) && !docToken.startsWith('inviter-')
+          !isInviterTree &&
+          ownedByThisTree &&
+          Boolean(docToken) &&
+          !docToken.startsWith('inviter-')
 
         const nextMember: AdminTreeMember = {
           id: isInviterTree ? idKey : docToken || idKey,
@@ -363,7 +377,9 @@ export function useUserFamilyTree(uid: string | null) {
 
       rawFamilyMembers.forEach((m) => processRecord(m))
       rawInvitesSentByUid.forEach((m) => processRecord(m))
-      rawInvitesSentByEmail.forEach((m) => processRecord(m))
+      rawInvitesSentByEmail.forEach((m) =>
+        processRecord(m, { requireInviterUidMatch: true }),
+      )
 
       rawInvitesReceivedByEmail.forEach((m) => {
         const inviterUid = m.inviterUid || null
@@ -429,7 +445,7 @@ export function useUserFamilyTree(uid: string | null) {
               return
             }
             if (effectiveInviterUid && m.joinedUid === effectiveInviterUid) return
-            processRecord(m, true)
+            processRecord(m, { isInviterTree: true })
           })
         }
       }

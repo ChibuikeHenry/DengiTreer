@@ -371,11 +371,13 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
     if (!memberSnap.exists && !inviteSnap.exists) {
         throw new https_1.HttpsError('not-found', 'Family member was not found on this tree.');
     }
-    if (inviteSnap.exists) {
-        const invite = inviteSnap.data() ?? {};
-        if (String(invite.inviterUid ?? '') !== treeOwnerUid) {
-            throw new https_1.HttpsError('permission-denied', 'This connection does not belong to the selected tree.');
-        }
+    const inviteData = inviteSnap.exists ? inviteSnap.data() ?? {} : null;
+    const inviteOwnerUid = inviteData ? String(inviteData.inviterUid ?? '').trim() : '';
+    const inviteBelongsToTree = Boolean(inviteData) && inviteOwnerUid === treeOwnerUid;
+    // Same rule as remove: foreign invitations are only blocked when there is also no
+    // familyMembers doc on this tree. Member-doc edits stay allowed for admin repair.
+    if (inviteData && inviteOwnerUid && !inviteBelongsToTree && !memberSnap.exists) {
+        throw new https_1.HttpsError('permission-denied', 'This connection does not belong to the selected tree.');
     }
     const inviteeName = [firstName, middleName, lastName].filter(Boolean).join(' ');
     const invitationUpdate = {
@@ -436,7 +438,8 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         updatedByAdminUid: request.auth?.uid ?? null,
     };
     const batch = db.batch();
-    if (inviteSnap.exists) {
+    // Only mutate the invitation when it is owned by this tree (never rewrite another user's invite).
+    if (inviteBelongsToTree) {
         batch.update(inviteRef, invitationUpdate);
     }
     if (memberSnap.exists) {
@@ -446,11 +449,11 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         batch.set(memberRef, {
             ...memberUpdate,
             inviteToken: token,
-            photoURL: inviteSnap.data()?.photoURL ?? null,
-            claimedByUid: inviteSnap.data()?.joinedUid ?? null,
-            claimedAt: inviteSnap.data()?.joinedAt ?? null,
+            photoURL: inviteData?.photoURL ?? null,
+            claimedByUid: inviteData?.joinedUid ?? null,
+            claimedAt: inviteData?.joinedAt ?? null,
             builtForMemberId,
-            createdByAdminUid: inviteSnap.data()?.createdByAdminUid ?? request.auth?.uid ?? null,
+            createdByAdminUid: inviteData?.createdByAdminUid ?? request.auth?.uid ?? null,
             createdAt: firestore_1.FieldValue.serverTimestamp(),
         });
     }

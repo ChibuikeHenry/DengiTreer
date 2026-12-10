@@ -4,7 +4,12 @@ import { IconBell, IconChevronDown, IconSearch } from './AdminIcons'
 import { useAdminAuth } from '../context/AdminAuthContext'
 import { auth } from '../firebase'
 
-export default function AdminTopBar() {
+type AdminTopBarProps = {
+  onOpenNav?: () => void
+  navOpen?: boolean
+}
+
+export default function AdminTopBar({ onOpenNav, navOpen = false }: AdminTopBarProps) {
   const { user } = useAdminAuth()
   const navigate = useNavigate()
 
@@ -20,6 +25,16 @@ export default function AdminTopBar() {
 
   return (
     <header className="dt-topbar">
+      <button
+        type="button"
+        className="dt-nav-toggle"
+        aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+        aria-expanded={navOpen}
+        aria-controls="admin-mobile-nav"
+        onClick={() => onOpenNav?.()}
+      >
+        <span className="dt-nav-toggle-bars" aria-hidden="true" />
+      </button>
       <div className="dt-topbar-search">
         <IconSearch />
         <input
