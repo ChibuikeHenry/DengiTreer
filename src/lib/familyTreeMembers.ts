@@ -109,6 +109,8 @@ const treeRoles = new Set<InviteRole>([
 ])
 
 export function mapInvitationToTreeMember(record: InvitationRecord): TreeMember | null {
+  // Admin sub-tree invites (spouse of uncle, etc.) stay off the tree owner's ego pedigree.
+  if (record.builtForMemberId) return null
   if (!treeRoles.has(record.role)) return null
 
   const firstName =

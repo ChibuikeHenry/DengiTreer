@@ -30,11 +30,29 @@ function roleToAddType(rawRole: string): AddRoleType {
   return 'parent'
 }
 
+function isSyntheticMemberId(id: string): boolean {
+  return id.startsWith('inviter-') || id === 'self'
+}
+
+/** True when this profile is a real tree doc admins can edit/delete. */
 function canEditTreeMember(member: AdminTreeMember | null | undefined): boolean {
-  if (!member || member.isSelf) return false
+  if (!member) return false
   if (member.editable === false) return false
-  if (member.id.startsWith('inviter-')) return false
+  if (isSyntheticMemberId(member.id)) return false
   return true
+}
+
+/**
+ * When drilled into a member's sub-tree, Self is that member's profile on the host tree.
+ * Admins should still be able to edit/delete that profile.
+ */
+function focusSelfEditableMember(
+  focus: BuildFocus | null,
+): AdminTreeMember | null {
+  if (!focus || focus.kind !== 'member') return null
+  const member = focus.member
+  if (!canEditTreeMember({ ...member, isSelf: false })) return null
+  return member
 }
 
 export type TreeRequest = {
@@ -366,11 +384,41 @@ export default function CreateFamilyTreePage() {
     setSelectedMemberId('self')
   }
 
+  function resolveMemberWriteTarget(member: AdminTreeMember): {
+    treeOwnerUid: string
+    builtForMemberId: string | null
+    token: string
+  } | null {
+    if (!buildingTreeForUser || !activeFocus) return null
+
+    // Drilled-in focus person (shown as Self, or edited via that profile) lives on the host tree.
+    if (
+      activeFocus.kind === 'member' &&
+      (member.isSelf || member.id === activeFocus.member.id)
+    ) {
+      const focusMember = focusSelfEditableMember(activeFocus)
+      if (!focusMember) return null
+      return {
+        treeOwnerUid: activeFocus.hostUid,
+        builtForMemberId: null,
+        token: focusMember.id,
+      }
+    }
+
+    if (!writeTarget || member.isSelf || !canEditTreeMember(member)) return null
+    return {
+      treeOwnerUid: writeTarget.treeOwnerUid,
+      builtForMemberId: writeTarget.builtForMemberId,
+      token: member.id,
+    }
+  }
+
   async function handleRemoveMember(member: AdminTreeMember) {
-    if (!writeTarget || !canEditTreeMember(member)) return
+    const target = resolveMemberWriteTarget(member)
+    if (!target) return
     const confirmed = window.confirm(
-      `Remove ${member.name} from this tree?\n\nThis deletes the connection${
-        member.claimed ? ' (their DengiTree account stays, but they leave this tree link)' : ''
+      `Delete ${member.name.replace(/\s*\(Self\)\s*$/i, '')} from this tree?\n\nThis removes their profile link${
+        member.claimed ? ' (their DengiTree account stays, but they leave this tree)' : ''
       }.`,
     )
     if (!confirmed) return
@@ -379,17 +427,33 @@ export default function CreateFamilyTreePage() {
     setActionError(null)
     try {
       await adminRemoveFamilyMemberFromTree({
-        treeOwnerUid: writeTarget.treeOwnerUid,
-        builtForMemberId: writeTarget.builtForMemberId,
-        token: member.id,
+        treeOwnerUid: target.treeOwnerUid,
+        builtForMemberId: target.builtForMemberId,
+        token: target.token,
       })
       setSelectedMemberId('self')
       setEditingMember(null)
+      // If we deleted the person whose sub-tree we were building, step back.
+      if (member.isSelf && activeFocus?.kind === 'member') {
+        setFocusStack((prev) => prev.slice(0, -1))
+      }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not remove this connection.')
+      setActionError(err instanceof Error ? err.message : 'Could not delete this profile.')
     } finally {
       setRemovingMemberId(null)
     }
+  }
+
+  function handleEditMember(member: AdminTreeMember) {
+    setActionError(null)
+    if (member.isSelf && activeFocus?.kind === 'member') {
+      const focusMember = focusSelfEditableMember(activeFocus)
+      if (!focusMember) return
+      setEditingMember({ ...focusMember, isSelf: false })
+      return
+    }
+    if (!canEditTreeMember(member) || member.isSelf) return
+    setEditingMember(member)
   }
 
   function handleFocusBack() {
@@ -420,10 +484,7 @@ export default function CreateFamilyTreePage() {
             onSelectMember={handleSelectMember}
             onSelectSelf={() => setSelectedMemberId('self')}
             onOpenMemberTree={handleOpenMemberTree}
-            onEditMember={(member) => {
-              setActionError(null)
-              setEditingMember(member)
-            }}
+            onEditMember={handleEditMember}
             onRemoveMember={(member) => void handleRemoveMember(member)}
             removingMemberId={removingMemberId}
             actionError={actionError}
@@ -431,6 +492,7 @@ export default function CreateFamilyTreePage() {
             onOpenAddModal={(role) => setActiveAddModalRole(role)}
             quickActionsOpen={quickActionsMenuOpen}
             setQuickActionsOpen={setQuickActionsMenuOpen}
+            canEditFocusSelf={Boolean(focusSelfEditableMember(activeFocus))}
           />
         ) : (
           /* VIEW 2: Requests List & Details Panel */
@@ -1012,8 +1074,13 @@ export default function CreateFamilyTreePage() {
         <AddRelativeModal
           role={roleToAddType(editingMember.rawRole)}
           focusName={activeTreeUser.name}
-          treeOwnerUid={writeTarget.treeOwnerUid}
-          builtForMemberId={writeTarget.builtForMemberId}
+          treeOwnerUid={
+            resolveMemberWriteTarget(editingMember)?.treeOwnerUid ?? writeTarget.treeOwnerUid
+          }
+          builtForMemberId={
+            resolveMemberWriteTarget(editingMember)?.builtForMemberId ??
+            writeTarget.builtForMemberId
+          }
           editingMember={editingMember}
           onClose={() => setEditingMember(null)}
           onCreated={() => {
@@ -1154,6 +1221,7 @@ function TreeBuilderCanvasView({
   onOpenAddModal,
   quickActionsOpen,
   setQuickActionsOpen,
+  canEditFocusSelf,
 }: {
   requestOwner: { uid: string; name: string; email: string }
   targetUser: { uid: string; name: string; email: string }
@@ -1174,6 +1242,7 @@ function TreeBuilderCanvasView({
   onOpenAddModal: (role: AddRoleType) => void
   quickActionsOpen: boolean
   setQuickActionsOpen: (open: boolean) => void
+  canEditFocusSelf: boolean
 }) {
   const { members, loading } = treeData
   const selfMember = members.find((m) => m.isSelf)
@@ -1492,6 +1561,10 @@ function TreeBuilderCanvasView({
                         member={m}
                         selected={selectedMemberId === m.id}
                         onSelect={onSelectMember}
+                        canEdit={canEditTreeMember(m)}
+                        onEdit={onEditMember}
+                        onRemove={onRemoveMember}
+                        removing={removingMemberId === m.id}
                       />
                     ))}
                   </div>
@@ -1508,6 +1581,10 @@ function TreeBuilderCanvasView({
                       member={m}
                       selected={selectedMemberId === m.id}
                       onSelect={onSelectMember}
+                      canEdit={canEditTreeMember(m)}
+                      onEdit={onEditMember}
+                      onRemove={onRemoveMember}
+                      removing={removingMemberId === m.id}
                     />
                   ))}
                   <button
@@ -1556,6 +1633,10 @@ function TreeBuilderCanvasView({
                       member={m}
                       selected={selectedMemberId === m.id}
                       onSelect={onSelectMember}
+                      canEdit={canEditTreeMember(m)}
+                      onEdit={onEditMember}
+                      onRemove={onRemoveMember}
+                      removing={removingMemberId === m.id}
                     />
                   ))}
                   {selfMember ? (
@@ -1564,6 +1645,10 @@ function TreeBuilderCanvasView({
                       isSelf
                       selected={selectedMemberId === 'self' || selectedMemberId === selfMember.id}
                       onSelect={() => onSelectSelf()}
+                      canEdit={canEditFocusSelf}
+                      onEdit={onEditMember}
+                      onRemove={onRemoveMember}
+                      removing={removingMemberId === selfMember.id}
                     />
                   ) : null}
                   {spouses.map((m) => (
@@ -1572,6 +1657,10 @@ function TreeBuilderCanvasView({
                       member={m}
                       selected={selectedMemberId === m.id}
                       onSelect={onSelectMember}
+                      canEdit={canEditTreeMember(m)}
+                      onEdit={onEditMember}
+                      onRemove={onRemoveMember}
+                      removing={removingMemberId === m.id}
                     />
                   ))}
                   <button
@@ -1604,6 +1693,10 @@ function TreeBuilderCanvasView({
                       member={m}
                       selected={selectedMemberId === m.id}
                       onSelect={onSelectMember}
+                      canEdit={canEditTreeMember(m)}
+                      onEdit={onEditMember}
+                      onRemove={onRemoveMember}
+                      removing={removingMemberId === m.id}
                     />
                   ))}
                   <button
@@ -1796,7 +1889,7 @@ function TreeBuilderCanvasView({
               ) : null}
             </div>
 
-            {selectedMember && !selectedMember.isSelf ? (
+            {selectedMember ? (
               <div
                 style={{
                   border: '1px solid #d0dfbe',
@@ -1809,19 +1902,21 @@ function TreeBuilderCanvasView({
                 }}
               >
                 <div style={{ fontSize: '0.78rem', color: '#5c6456', fontWeight: 700 }}>
-                  Selected connection
+                  Selected profile
                 </div>
-                <strong style={{ fontSize: '0.9rem', color: '#163706' }}>{selectedMember.name}</strong>
+                <strong style={{ fontSize: '0.9rem', color: '#163706' }}>
+                  {selectedMember.name.replace(/\s*\(Self\)\s*$/i, '')}
+                </strong>
                 <span style={{ fontSize: '0.78rem', color: '#5c6456' }}>
                   {selectedMember.relationship}
                   {selectedMember.claimed ? ' · Claimed' : ' · Unclaimed'}
                 </span>
 
-                {canEditTreeMember(selectedMember) ? (
+                {(selectedMember.isSelf ? canEditFocusSelf : canEditTreeMember(selectedMember)) ? (
                   <>
                     <QuickActionButton
                       icon="✎"
-                      label="Edit connection"
+                      label="Edit profile"
                       onClick={() => onEditMember(selectedMember)}
                     />
                     <button
@@ -1843,10 +1938,15 @@ function TreeBuilderCanvasView({
                       }}
                     >
                       {removingMemberId === selectedMember.id
-                        ? 'Removing…'
-                        : 'Remove connection'}
+                        ? 'Deleting…'
+                        : 'Delete profile'}
                     </button>
                   </>
+                ) : selectedMember.isSelf && focusKind === 'account' ? (
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
+                    Tree owner account can’t be deleted here. Select a relative to edit or delete
+                    their profile.
+                  </p>
                 ) : (
                   <p style={{ margin: 0, fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
                     This link is inferred from another tree and can’t be edited here. Open their
@@ -1854,11 +1954,13 @@ function TreeBuilderCanvasView({
                   </p>
                 )}
 
-                <QuickActionButton
-                  icon="🌳"
-                  label={`Open ${selectedMember.name.split(' ')[0]}'s tree`}
-                  onClick={() => onOpenMemberTree(selectedMember)}
-                />
+                {!selectedMember.isSelf ? (
+                  <QuickActionButton
+                    icon="🌳"
+                    label={`Open ${selectedMember.name.split(' ')[0]}'s tree`}
+                    onClick={() => onOpenMemberTree(selectedMember)}
+                  />
+                ) : null}
               </div>
             ) : null}
 
@@ -1917,103 +2019,177 @@ function CanvasMemberPill({
   isSelf = false,
   selected = false,
   onSelect,
+  canEdit = false,
+  onEdit,
+  onRemove,
+  removing = false,
 }: {
   member: AdminTreeMember
   isSelf?: boolean
   selected?: boolean
   onSelect?: (member: AdminTreeMember) => void
+  canEdit?: boolean
+  onEdit?: (member: AdminTreeMember) => void
+  onRemove?: (member: AdminTreeMember) => void
+  removing?: boolean
 }) {
   const initials = getInitials(member.name)
+  const pillActionStyle: CSSProperties = {
+    border: 'none',
+    borderRadius: '6px',
+    width: '26px',
+    height: '26px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: removing ? 'wait' : 'pointer',
+    fontSize: '0.72rem',
+    fontWeight: 800,
+    flexShrink: 0,
+    opacity: removing ? 0.65 : 1,
+  }
+
   return (
-    <button
-      type="button"
-      onClick={() => onSelect?.(member)}
-      title={
-        isSelf
-          ? `${member.name} (current tree)`
-          : `Select ${member.name} to edit, remove, or open their tree`
-      }
+    <div
       style={{
-        background: isSelf ? '#163706' : '#ffffff',
-        color: isSelf ? '#ffffff' : '#163706',
-        border: selected
-          ? '2px solid #34611d'
-          : isSelf
-            ? '2px solid #163706'
-            : '1px solid #b8caab',
-        borderRadius: '12px',
-        padding: '0.5rem 0.85rem',
-        display: 'flex',
-        alignItems: 'center',
-        gap: '0.55rem',
-        minWidth: '130px',
-        boxShadow: selected
-          ? '0 0 0 3px rgba(52, 97, 29, 0.25)'
-          : '0 2px 5px rgba(0,0,0,0.05)',
-        cursor: 'pointer',
-        font: 'inherit',
-        textAlign: 'left',
+        position: 'relative',
+        display: 'inline-flex',
+        flexDirection: 'column',
+        alignItems: 'stretch',
+        gap: '0.3rem',
       }}
     >
-      {member.photoUrl ? (
-        <img
-          src={member.photoUrl}
-          alt=""
-          style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '50%',
-            objectFit: 'cover',
-            border: '1px solid #7e9c6b',
-          }}
-        />
-      ) : (
-        <div
-          style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '50%',
-            background: isSelf ? '#ffffff' : '#5c6456',
-            color: isSelf ? '#163706' : '#ffffff',
-            fontWeight: 700,
-            fontSize: '0.78rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          {initials}
-        </div>
-      )}
+      <button
+        type="button"
+        onClick={() => onSelect?.(member)}
+        title={
+          isSelf
+            ? `${member.name} (current tree)`
+            : `Select ${member.name} to edit, delete, or open their tree`
+        }
+        style={{
+          background: isSelf ? '#163706' : '#ffffff',
+          color: isSelf ? '#ffffff' : '#163706',
+          border: selected
+            ? '2px solid #34611d'
+            : isSelf
+              ? '2px solid #163706'
+              : '1px solid #b8caab',
+          borderRadius: '12px',
+          padding: '0.5rem 0.85rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.55rem',
+          minWidth: '130px',
+          boxShadow: selected
+            ? '0 0 0 3px rgba(52, 97, 29, 0.25)'
+            : '0 2px 5px rgba(0,0,0,0.05)',
+          cursor: 'pointer',
+          font: 'inherit',
+          textAlign: 'left',
+        }}
+      >
+        {member.photoUrl ? (
+          <img
+            src={member.photoUrl}
+            alt=""
+            style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '50%',
+              objectFit: 'cover',
+              border: '1px solid #7e9c6b',
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              width: '32px',
+              height: '32px',
+              borderRadius: '50%',
+              background: isSelf ? '#ffffff' : '#5c6456',
+              color: isSelf ? '#163706' : '#ffffff',
+              fontWeight: 700,
+              fontSize: '0.78rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            {initials}
+          </div>
+        )}
 
-      <div style={{ textAlign: 'left', minWidth: 0 }}>
-        <strong
-          style={{
-            display: 'block',
-            fontSize: '0.78rem',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {member.name}
-          {!isSelf && !member.claimed ? (
-            <span style={{ fontWeight: 600, opacity: 0.75 }}> · Unclaimed</span>
-          ) : null}
-        </strong>
-        <span
-          style={{
-            fontSize: '0.68rem',
-            color: isSelf ? '#d4e8c8' : '#5c6456',
-            fontWeight: 600,
-            display: 'block',
-          }}
-        >
-          {isSelf ? 'Tree Owner' : member.relationship}
-        </span>
-      </div>
-    </button>
+        <div style={{ textAlign: 'left', minWidth: 0 }}>
+          <strong
+            style={{
+              display: 'block',
+              fontSize: '0.78rem',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {member.name}
+            {!isSelf && !member.claimed ? (
+              <span style={{ fontWeight: 600, opacity: 0.75 }}> · Unclaimed</span>
+            ) : null}
+          </strong>
+          <span
+            style={{
+              fontSize: '0.68rem',
+              color: isSelf ? '#d4e8c8' : '#5c6456',
+              fontWeight: 600,
+              display: 'block',
+            }}
+          >
+            {isSelf ? (canEdit ? 'Building profile' : 'Tree Owner') : member.relationship}
+          </span>
+        </div>
+      </button>
+
+      {canEdit ? (
+        <div style={{ display: 'flex', gap: '0.3rem', justifyContent: 'center' }}>
+          <button
+            type="button"
+            title={`Edit ${member.name.replace(/\s*\(Self\)\s*$/i, '')}`}
+            aria-label={`Edit ${member.name}`}
+            disabled={removing}
+            onClick={(e) => {
+              e.stopPropagation()
+              onEdit?.(member)
+            }}
+            style={{
+              ...pillActionStyle,
+              background: '#e8f0e3',
+              color: '#163706',
+              border: '1px solid #c9dcb8',
+            }}
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            title={`Delete ${member.name.replace(/\s*\(Self\)\s*$/i, '')}`}
+            aria-label={`Delete ${member.name}`}
+            disabled={removing}
+            onClick={(e) => {
+              e.stopPropagation()
+              onRemove?.(member)
+            }}
+            style={{
+              ...pillActionStyle,
+              background: '#fff5f5',
+              color: '#991b1b',
+              border: '1px solid #fecaca',
+            }}
+          >
+            {removing ? '…' : '✕'}
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -2225,13 +2401,13 @@ function AddRelativeModal({
           <div>
             <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#163706' }}>
               {isEdit
-                ? `Edit ${roleTitleMap[role]}`
+                ? `Edit ${roleTitleMap[role]} profile`
                 : `Add ${roleTitleMap[role]} for ${focusName}`}
             </h3>
             <p style={{ margin: '0.3rem 0 0', fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
               {isEdit
-                ? 'Update this connection’s details and relationship fields.'
-                : 'Fill the same details users enter when adding a family member. You can edit or remove later.'}
+                ? 'Update this profile’s details and relationship fields. Changes save to the user’s tree.'
+                : 'Fill the same details users enter when adding a family member. You can edit or delete later.'}
             </p>
           </div>
           <button

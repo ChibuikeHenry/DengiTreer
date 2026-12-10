@@ -95,6 +95,11 @@ export type InvitationRecord = {
   treeMergeInviterNotice: string | null
   /** Set when invitee accepted a tree merge for this invitation. */
   treesMerged: boolean
+  /**
+   * When set, this invite belongs to a sub-tree under another member on the
+   * inviter's account (admin build-tree), not the inviter's own ego relationships.
+   */
+  builtForMemberId: string | null
   createdAt: Date | null
 }
 
@@ -342,6 +347,10 @@ function mapInvitationDoc(docSnap: { id: string; data: () => Record<string, unkn
       ? String(data.treeMergeInviterNotice)
       : null,
     treesMerged: data.treesMerged === true,
+    builtForMemberId:
+      typeof data.builtForMemberId === 'string' && data.builtForMemberId.trim()
+        ? data.builtForMemberId.trim()
+        : null,
     createdAt: timestampToDate(data.createdAt as Timestamp | undefined),
   }
 }

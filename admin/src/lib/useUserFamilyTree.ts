@@ -105,34 +105,45 @@ function getReciprocalRoleString(role: string): string {
   return 'relative'
 }
 
-function mapInviterRoleToViewer(viewerRoleToInviter: string, otherRoleToInviter: string): string {
+/**
+ * How `other` (role relative to the inviter) appears to the viewer, given the
+ * viewer's role relative to the inviter. Must stay aligned with
+ * `roleForViewer` / VIEWER_ROLE_TABLE in src/lib/familyTreeMembers.ts.
+ * Returns null when the person should not appear on the viewer's tree.
+ */
+function mapInviterRoleToViewer(
+  viewerRoleToInviter: string,
+  otherRoleToInviter: string,
+): string | null {
   const v = (viewerRoleToInviter || '').toLowerCase().trim()
   const o = (otherRoleToInviter || '').toLowerCase().trim()
+  if (!v || v === 'member') return null
 
-  if (v === 'child') {
-    if (o === 'parent') return 'grandparent'
-    if (o === 'spouse') return 'parent'
-    if (o === 'child') return 'sibling'
-    if (o === 'grandparent') return 'great-grandparent'
-    if (o === 'sibling') return 'relative'
-  } else if (v === 'sibling') {
-    if (o === 'parent') return 'parent'
-    if (o === 'sibling') return 'sibling'
-    if (o === 'grandparent') return 'grandparent'
-    if (o === 'child') return 'child'
-    if (o === 'spouse') return 'spouse'
-  } else if (v === 'spouse') {
-    if (o === 'child') return 'child'
-    if (o === 'parent') return 'parent'
-    if (o === 'sibling') return 'sibling'
-    if (o === 'grandparent') return 'grandparent'
-  } else if (v === 'parent') {
-    if (o === 'parent') return 'spouse'
-    if (o === 'child') return 'child'
-    if (o === 'sibling') return 'child'
-    if (o === 'grandparent') return 'great-grandparent'
+  const table: Record<string, Record<string, string>> = {
+    child: {
+      parent: 'grandparent',
+      spouse: 'parent',
+      child: 'sibling',
+      grandparent: 'great-grandparent',
+      'great-grandparent': 'great-grandparent',
+    },
+    parent: {
+      grandparent: 'great-grandparent',
+      parent: 'spouse',
+      sibling: 'child',
+    },
+    sibling: {
+      grandparent: 'grandparent',
+      parent: 'parent',
+      sibling: 'sibling',
+      'great-grandparent': 'great-grandparent',
+    },
+    spouse: {
+      child: 'child',
+    },
   }
-  return o
+
+  return table[v]?.[o] ?? null
 }
 
 export function useUserFamilyTree(uid: string | null) {
@@ -259,10 +270,26 @@ export function useUserFamilyTree(uid: string | null) {
       const processRecord = (m: any, isInviterTree = false) => {
         if (!m || !m.id) return
 
-        let rawRole = (m.role || 'member').toLowerCase().trim()
-        if (isInviterTree && effectiveFamilyRole && effectiveFamilyRole !== 'member') {
-          const mapped = mapInviterRoleToViewer(effectiveFamilyRole, rawRole)
-          if (mapped) rawRole = mapped
+        // Spouses/parents/etc. added while building someone else's sub-tree
+        // (e.g. uncle's wife) must not appear on the tree owner's ego layout.
+        const builtFor = String(m.builtForMemberId ?? '').trim()
+        if (builtFor) return
+
+        const originalRole = (m.role || 'member').toLowerCase().trim()
+        let rawRole = originalRole
+        let parentSlot = (m.parentSlot as AdminTreeMember['parentSlot']) || null
+        let parentKind = (m.parentKind as AdminTreeMember['parentKind']) || null
+        let lineageSide = (m.lineageSide as AdminTreeMember['lineageSide']) || null
+
+        if (isInviterTree) {
+          // Ego-safe: drop unmapped inviter-tree people (matches main-app roleForViewer).
+          const mapped = mapInviterRoleToViewer(effectiveFamilyRole, originalRole)
+          if (!mapped) return
+          rawRole = mapped
+
+          if (effectiveFamilyRole === 'child' && mapped === 'parent' && originalRole === 'spouse') {
+            parentKind = 'step'
+          }
         }
 
         const email = m.inviteeEmail || m.email || null
@@ -277,7 +304,7 @@ export function useUserFamilyTree(uid: string | null) {
         const claimed = Boolean(claimedByUid || m.claimedAt || m.profileClaimed || matchedUser)
         const targetTreeUid = claimedByUid || matchedUser?.uid || null
 
-        let name =
+        const name =
           m.displayName ||
           [m.firstName, m.lastName].filter(Boolean).join(' ') ||
           m.inviteeName ||
@@ -285,40 +312,52 @@ export function useUserFamilyTree(uid: string | null) {
           email ||
           'Family member'
 
-        const displayRole = formatRoleLabel(rawRole, m.parentSlot, m.lineageSide)
-        const idKey = m.id || claimedByUid || emailKey
+        const displayRole = formatRoleLabel(rawRole, parentSlot, lineageSide)
+        // Dedup by person (uid/email), not invitation doc id — same relative can appear
+        // on Self's tree and the inviter's tree as separate docs.
+        const idKey = claimedByUid || emailKey || m.id
+        // Admin edit/delete APIs need the invitation / familyMembers doc id (token).
+        const docToken = String(m.inviteToken || m.token || m.id || '').trim()
+        const editable =
+          !isInviterTree && Boolean(docToken) && !docToken.startsWith('inviter-')
 
-        if (!combinedMap.has(idKey)) {
-          combinedMap.set(idKey, {
-            id: idKey,
-            name,
-            email,
-            photoUrl,
-            relationship: displayRole,
-            rawRole,
-            parentSlot: m.parentSlot || null,
-            parentKind: m.parentKind || null,
-            lineageSide: m.lineageSide || null,
-            siblingRelationship: m.siblingRelationship || null,
-            firstName: m.firstName || m.inviteeFirstName || null,
-            middleName: m.middleName || m.inviteeMiddleName || null,
-            lastName: m.lastName || m.inviteeLastName || null,
-            gender: m.gender || null,
-            phone: m.phone || null,
-            bio: m.bio || null,
-            dateOfBirth: m.dateOfBirth || null,
-            dateOfDeath: m.dateOfDeath || null,
-            occupation: m.occupation || null,
-            educationLevel: m.educationLevel || null,
-            maritalStatus: m.maritalStatus || null,
-            anniversaryDate: m.anniversaryDate || null,
-            memberStatus: m.memberStatus === 'deceased' ? 'deceased' : 'living',
-            claimed,
-            claimedByUid,
-            targetTreeUid,
-            addedDate: formatDate(m.createdAt),
-            editable: Boolean(m.id) && !String(m.id).startsWith('inviter-'),
-          })
+        const nextMember: AdminTreeMember = {
+          id: isInviterTree ? idKey : docToken || idKey,
+          name,
+          email,
+          photoUrl,
+          relationship: displayRole,
+          rawRole,
+          parentSlot,
+          parentKind,
+          lineageSide,
+          siblingRelationship: m.siblingRelationship || null,
+          firstName: m.firstName || m.inviteeFirstName || null,
+          middleName: m.middleName || m.inviteeMiddleName || null,
+          lastName: m.lastName || m.inviteeLastName || null,
+          gender: m.gender || null,
+          phone: m.phone || null,
+          bio: m.bio || null,
+          dateOfBirth: m.dateOfBirth || null,
+          dateOfDeath: m.dateOfDeath || null,
+          occupation: m.occupation || null,
+          educationLevel: m.educationLevel || null,
+          maritalStatus: m.maritalStatus || null,
+          anniversaryDate: m.anniversaryDate || null,
+          memberStatus: m.memberStatus === 'deceased' ? 'deceased' : 'living',
+          claimed,
+          claimedByUid,
+          targetTreeUid,
+          addedDate: formatDate(m.createdAt),
+          editable,
+        }
+
+        const existing = combinedMap.get(idKey)
+        if (!existing) {
+          combinedMap.set(idKey, nextMember)
+        } else if (existing.editable === false && editable) {
+          // Prefer a real editable tree doc over an inferred inviter-tree copy.
+          combinedMap.set(idKey, nextMember)
         }
       }
 
@@ -376,10 +415,23 @@ export function useUserFamilyTree(uid: string | null) {
           }
         }
 
-        rawInviterTreeRecords.forEach((m) => {
-          if (m.joinedUid === uid || (m.inviteeEmail && m.inviteeEmail.toLowerCase() === ownerInfo.ownerEmail.toLowerCase())) return
-          processRecord(m, true)
-        })
+        // Only remap inviter-tree relatives when the viewer has a real invite role
+        // (child/sibling/spouse/parent). familyRole "member" must not inherit the
+        // inviter's parents/siblings as if they were Self's.
+        if (effectiveFamilyRole && effectiveFamilyRole !== 'member') {
+          rawInviterTreeRecords.forEach((m) => {
+            if (m.joinedUid === uid) return
+            if (
+              m.inviteeEmail &&
+              ownerInfo.ownerEmail &&
+              m.inviteeEmail.toLowerCase() === ownerInfo.ownerEmail.toLowerCase()
+            ) {
+              return
+            }
+            if (effectiveInviterUid && m.joinedUid === effectiveInviterUid) return
+            processRecord(m, true)
+          })
+        }
       }
 
       const allMembers = Array.from(combinedMap.values())
