@@ -50,6 +50,10 @@ export type TreeBuildRequestInput = {
 }
 
 export async function createTreeBuildRequest(input: TreeBuildRequestInput): Promise<string> {
+  // Always create as awaiting_payment. Firestore rules reject client-side `queued`
+  // creates (payment bypass). When checkout is off, call
+  // queueTreeBuildRequestWithoutPayment after create.
+  void input.checkoutEnabled
   const doc = await addDoc(collection(db, 'treeBuildRequests'), {
     uid: input.uid,
     fullName: input.fullName.trim(),
@@ -60,7 +64,7 @@ export async function createTreeBuildRequest(input: TreeBuildRequestInput): Prom
     fileStoragePath: input.fileStoragePath,
     fileDownloadUrl: input.fileDownloadUrl,
     amountNaira: BUILD_MY_TREE_PRICE_NAIRA,
-    status: input.checkoutEnabled ? 'awaiting_payment' : 'queued',
+    status: 'awaiting_payment',
     paymentStatus: 'pending',
     createdAt: serverTimestamp(),
   })

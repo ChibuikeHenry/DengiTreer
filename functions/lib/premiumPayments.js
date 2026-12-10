@@ -8,6 +8,7 @@ const db = (0, firestore_1.getFirestore)();
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app';
 const paystackCallableOpts = { secrets: [secrets_1.paystackSecretKey] };
 const PLANS = {
+    daily: { id: 'daily', amountKobo: 100_00, accessDays: 1, label: 'Premium — 1 day' },
     '7day': { id: '7day', amountKobo: 500_00, accessDays: 7, label: 'Premium — 7 days' },
     monthly: { id: 'monthly', amountKobo: 1_000_00, accessDays: 30, label: 'Premium — 1 month' },
     quarterly: {
@@ -115,33 +116,48 @@ exports.verifyPremiumPayment = (0, https_1.onCall)(paystackCallableOpts, async (
         throw new https_1.HttpsError('failed-precondition', 'Payment was not completed.');
     }
     const metaUid = String(verifyData.metadata?.uid ?? '').trim();
-    if (metaUid && metaUid !== uid) {
+    if (!metaUid || metaUid !== uid) {
         throw new https_1.HttpsError('permission-denied', 'This payment belongs to another account.');
     }
     const planId = parsePlanId(verifyData.metadata?.planId);
     const plan = PLANS[planId];
     const resultExpiry = await db.runTransaction(async (tx) => {
         const paySnap = await tx.get(paymentRef);
+        if (!paySnap.exists) {
+            throw new https_1.HttpsError('not-found', 'Payment record not found. Start checkout again.');
+        }
+        const pay = paySnap.data();
+        if (String(pay.uid ?? '').trim() !== uid) {
+            throw new https_1.HttpsError('permission-denied', 'This payment belongs to another account.');
+        }
+        const expectedAmount = Number(pay.amountKobo) || plan.amountKobo;
+        if (Number(verifyData.amount) !== expectedAmount) {
+            throw new https_1.HttpsError('failed-precondition', 'Payment amount does not match this plan.');
+        }
         const userRef = db.collection('users').doc(uid);
         const userSnap = await tx.get(userRef);
-        if (paySnap.exists && paySnap.data()?.status === 'success') {
+        if (pay.status === 'success') {
             return readPremiumExpiry(userSnap.data());
         }
+        const resolvedPlanId = parsePlanId(pay.planId ?? planId);
+        const resolvedPlan = PLANS[resolvedPlanId];
+        const accessDays = Number(pay.accessDays) || resolvedPlan.accessDays;
         const now = new Date();
+        // Entitlement fields are Admin SDK–only; stacking from the user doc is safe.
         const currentExpiry = readPremiumExpiry(userSnap.data());
         const base = currentExpiry && currentExpiry.getTime() > now.getTime() ? currentExpiry : now;
-        const premiumExpiresAt = addAccessDays(base, plan.accessDays);
+        const premiumExpiresAt = addAccessDays(base, accessDays);
         tx.set(userRef, {
-            premiumPlanId: plan.id,
+            premiumPlanId: resolvedPlan.id,
             premiumExpiresAt: firestore_1.Timestamp.fromDate(premiumExpiresAt),
             premiumNonRecurring: true,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         }, { merge: true });
         tx.set(paymentRef, {
             uid,
-            planId: plan.id,
-            amountKobo: plan.amountKobo,
-            accessDays: plan.accessDays,
+            planId: resolvedPlan.id,
+            amountKobo: expectedAmount,
+            accessDays,
             status: 'success',
             nonRecurring: true,
             verifiedAt: firestore_1.FieldValue.serverTimestamp(),

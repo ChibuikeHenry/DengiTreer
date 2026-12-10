@@ -72,7 +72,23 @@ service cloud.firestore {
         || (myInvitedByUid() != null && myInvitedByUid() == uid)
         || (myInvitedByUid() != null && resource.data.get('invitedByUid', null) == myInvitedByUid())
       );
-      allow write: if isAuthed() && request.auth.uid == uid;
+      // Owners may edit their profile, but premium entitlement fields are
+      // Cloud Functions / Admin SDK only (prevents forged premium access).
+      allow create: if isAuthed()
+        && request.auth.uid == uid
+        && !request.resource.data.keys().hasAny([
+          'premiumExpiresAt',
+          'premiumPlanId',
+          'premiumNonRecurring',
+        ]);
+      allow update: if isAuthed()
+        && request.auth.uid == uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'premiumExpiresAt',
+          'premiumPlanId',
+          'premiumNonRecurring',
+        ]);
+      allow delete: if false;
 
       match /familyMembers/{memberId} {
         allow read, write: if isAdmin();
@@ -151,6 +167,8 @@ service cloud.firestore {
 
     match /treeBuildRequests/{docId} {
       allow read, write: if isAdmin();
+      // Clients may only open a request as awaiting_payment. Promotion to
+      // queued / paid happens via Cloud Functions (verify or waive checkout).
       allow create: if isAuthed()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email is string
@@ -158,7 +176,7 @@ service cloud.firestore {
         && request.resource.data.fileStoragePath is string
         && request.resource.data.fileDownloadUrl is string
         && request.resource.data.paymentStatus == 'pending'
-        && request.resource.data.status in ['awaiting_payment', 'queued'];
+        && request.resource.data.status == 'awaiting_payment';
       allow read: if isAuthed() && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }
@@ -177,7 +195,7 @@ service cloud.firestore {
         && request.resource.data.fullName is string
         && request.resource.data.issues is list
         && request.resource.data.paymentStatus == 'pending'
-        && request.resource.data.status in ['awaiting_payment', 'queued'];
+        && request.resource.data.status == 'awaiting_payment';
       allow read: if isAuthed() && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }

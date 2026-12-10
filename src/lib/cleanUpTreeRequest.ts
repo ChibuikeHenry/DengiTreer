@@ -1,5 +1,6 @@
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
-import { db } from './firebase'
+import { httpsCallable } from 'firebase/functions'
+import { db, functions } from './firebase'
 import { CLEAN_UP_MY_TREE_PRICE_NAIRA } from './cleanUpMyTreeService'
 
 export type CleanUpTreeRequestInput = {
@@ -12,7 +13,13 @@ export type CleanUpTreeRequestInput = {
   checkoutEnabled: boolean
 }
 
+const queueTreeCleanupRequestWithoutPaymentFn = httpsCallable<
+  { requestId: string },
+  { ok: boolean; requestId: string; status: string }
+>(functions, 'queueTreeCleanupRequestWithoutPayment')
+
 export async function createCleanUpTreeRequest(input: CleanUpTreeRequestInput): Promise<string> {
+  void input.checkoutEnabled
   const doc = await addDoc(collection(db, 'treeCleanupRequests'), {
     uid: input.uid,
     fullName: input.fullName.trim(),
@@ -21,9 +28,14 @@ export async function createCleanUpTreeRequest(input: CleanUpTreeRequestInput): 
     notes: input.notes.trim() || null,
     issues: input.issues.filter(Boolean),
     amountNaira: CLEAN_UP_MY_TREE_PRICE_NAIRA,
-    status: input.checkoutEnabled ? 'awaiting_payment' : 'queued',
+    status: 'awaiting_payment',
     paymentStatus: 'pending',
     createdAt: serverTimestamp(),
   })
   return doc.id
+}
+
+export async function queueTreeCleanupRequestWithoutPayment(requestId: string) {
+  const result = await queueTreeCleanupRequestWithoutPaymentFn({ requestId })
+  return result.data
 }

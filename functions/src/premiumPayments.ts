@@ -6,7 +6,7 @@ const db = getFirestore()
 const APP_ORIGIN = process.env.APP_ORIGIN ?? 'https://dengitree.web.app'
 const paystackCallableOpts = { secrets: [paystackSecretKey] }
 
-export type PremiumPlanId = '7day' | 'monthly' | 'quarterly' | 'yearly'
+export type PremiumPlanId = 'daily' | '7day' | 'monthly' | 'quarterly' | 'yearly'
 
 type PremiumPlanDef = {
   id: PremiumPlanId
@@ -16,6 +16,7 @@ type PremiumPlanDef = {
 }
 
 const PLANS: Record<PremiumPlanId, PremiumPlanDef> = {
+  daily: { id: 'daily', amountKobo: 100_00, accessDays: 1, label: 'Premium — 1 day' },
   '7day': { id: '7day', amountKobo: 500_00, accessDays: 7, label: 'Premium — 7 days' },
   monthly: { id: 'monthly', amountKobo: 1_000_00, accessDays: 30, label: 'Premium — 1 month' },
   quarterly: {
@@ -157,7 +158,7 @@ export const verifyPremiumPayment = onCall(paystackCallableOpts, async (request)
   }
 
   const metaUid = String(verifyData.metadata?.uid ?? '').trim()
-  if (metaUid && metaUid !== uid) {
+  if (!metaUid || metaUid !== uid) {
     throw new HttpsError('permission-denied', 'This payment belongs to another account.')
   }
 
@@ -166,23 +167,47 @@ export const verifyPremiumPayment = onCall(paystackCallableOpts, async (request)
 
   const resultExpiry = await db.runTransaction(async (tx): Promise<Date | null> => {
     const paySnap = await tx.get(paymentRef)
+    if (!paySnap.exists) {
+      throw new HttpsError('not-found', 'Payment record not found. Start checkout again.')
+    }
+    const pay = paySnap.data() as {
+      uid?: string
+      status?: string
+      amountKobo?: number
+      planId?: string
+      accessDays?: number
+    }
+    if (String(pay.uid ?? '').trim() !== uid) {
+      throw new HttpsError('permission-denied', 'This payment belongs to another account.')
+    }
+
+    const expectedAmount = Number(pay.amountKobo) || plan.amountKobo
+    if (Number(verifyData.amount) !== expectedAmount) {
+      throw new HttpsError('failed-precondition', 'Payment amount does not match this plan.')
+    }
+
     const userRef = db.collection('users').doc(uid)
     const userSnap = await tx.get(userRef)
 
-    if (paySnap.exists && paySnap.data()?.status === 'success') {
+    if (pay.status === 'success') {
       return readPremiumExpiry(userSnap.data())
     }
 
+    const resolvedPlanId = parsePlanId(pay.planId ?? planId)
+    const resolvedPlan = PLANS[resolvedPlanId]
+    const accessDays = Number(pay.accessDays) || resolvedPlan.accessDays
+
     const now = new Date()
+    // Entitlement fields are Admin SDK–only; stacking from the user doc is safe.
     const currentExpiry = readPremiumExpiry(userSnap.data())
     const base =
       currentExpiry && currentExpiry.getTime() > now.getTime() ? currentExpiry : now
-    const premiumExpiresAt = addAccessDays(base, plan.accessDays)
+    const premiumExpiresAt = addAccessDays(base, accessDays)
 
     tx.set(
       userRef,
       {
-        premiumPlanId: plan.id,
+        premiumPlanId: resolvedPlan.id,
         premiumExpiresAt: Timestamp.fromDate(premiumExpiresAt),
         premiumNonRecurring: true,
         updatedAt: FieldValue.serverTimestamp(),
@@ -194,9 +219,9 @@ export const verifyPremiumPayment = onCall(paystackCallableOpts, async (request)
       paymentRef,
       {
         uid,
-        planId: plan.id,
-        amountKobo: plan.amountKobo,
-        accessDays: plan.accessDays,
+        planId: resolvedPlan.id,
+        amountKobo: expectedAmount,
+        accessDays,
         status: 'success',
         nonRecurring: true,
         verifiedAt: FieldValue.serverTimestamp(),

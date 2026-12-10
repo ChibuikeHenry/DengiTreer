@@ -1285,6 +1285,8 @@ export { initializePremiumPayment, verifyPremiumPayment } from './premiumPayment
 export {
   initializeTreeBuildPayment,
   verifyTreeBuildPayment,
+  queueTreeBuildRequestWithoutPayment,
+  queueTreeCleanupRequestWithoutPayment,
 } from './treeBuildService'
 export { disableTreeShareLink, ensureTreeShareLink } from './treePublicShare'
 export { ensureMyFamilyGroupChat } from './familyGroupChat'

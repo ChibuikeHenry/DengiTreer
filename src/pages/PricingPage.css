@@ -324,12 +324,14 @@
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 12.5rem;
 }
 
 .card-price-wrap-light {
   display: flex;
   align-items: baseline;
   gap: 0.4rem;
+  min-height: 2.6rem;
 }
 
 .price-amount-light {
@@ -352,6 +354,8 @@
   font-weight: 800;
   padding: 0.75rem 1.6rem;
   margin-top: 0.25rem;
+  min-height: 2.75rem;
+  max-width: 22rem;
 }
 
 .btn-upgrade:hover {
@@ -359,21 +363,36 @@
   transform: translateY(-1px);
 }
 
+.btn-upgrade:disabled {
+  opacity: 0.75;
+  cursor: wait;
+  transform: none;
+}
+
 /* Radio Frequencies */
 .premium-billing-options {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  min-width: 11.5rem;
 }
 
 .billing-option {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   font-size: 0.9rem;
   color: #d6e4cb;
   cursor: pointer;
   user-select: none;
+}
+
+.billing-popular-pill {
+  margin-left: 0.15rem;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.02em;
 }
 
 .billing-option input[type='radio'] {

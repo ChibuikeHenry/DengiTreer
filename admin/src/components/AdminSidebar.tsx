@@ -28,7 +28,7 @@ const navItems: NavItem[] = [
   { to: '/add-user', label: 'Add User', icon: IconUserPlus, permission: 'create_accounts' },
   {
     to: '/create-family-tree',
-    label: 'Create Family Tree',
+    label: 'Edit Family Tree',
     icon: IconPlusSquare,
     permission: 'create_family_trees',
   },

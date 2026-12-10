@@ -14,6 +14,7 @@ import {
 } from '../lib/treeBuildRequest'
 import {
   initializeTreeBuildPayment,
+  queueTreeBuildRequestWithoutPayment,
   verifyTreeBuildPayment,
 } from '../lib/treeBuildPayment'
 import { profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
@@ -111,6 +112,7 @@ export default function BuildMyTreePage() {
         return
       }
 
+      await queueTreeBuildRequestWithoutPayment(requestId)
       setSubmitted(true)
       setPaidOnline(false)
     } catch (err) {

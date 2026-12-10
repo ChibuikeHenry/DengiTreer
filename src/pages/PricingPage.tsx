@@ -235,7 +235,6 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
                       <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
                     </svg>
                   </div>
-                  <span className="pill-badge badge-popular">Most Popular</span>
                 </div>
 
                 <h2 className="card-plan-title-light">Premium</h2>
@@ -248,11 +247,12 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
 
                 <div className="premium-price-row">
                   <div className="premium-price-left">
+                    {/* Featured price stays on monthly (₦1,000) — selection only updates radio + CTA. */}
                     <div className="card-price-wrap-light">
                       <span className="price-amount-light">
-                        {formatNaira(activePlan.amountNaira)}
+                        {formatNaira(PREMIUM_PLANS.monthly.amountNaira)}
                       </span>
-                      <span className="price-period-light">{activePlan.priceSuffix}</span>
+                      <span className="price-period-light">{PREMIUM_PLANS.monthly.priceSuffix}</span>
                     </div>
 
                     <button
@@ -265,13 +265,14 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
                     </button>
                   </div>
 
-                  <div className="premium-billing-options">
+                  <div className="premium-billing-options" role="radiogroup" aria-label="Premium billing">
                     {PREMIUM_PLAN_ORDER.map((planId) => {
                       const plan = PREMIUM_PLANS[planId]
+                      const isPopular = planId === 'monthly'
                       return (
                         <label
                           key={planId}
-                          className={`billing-option ${billingCycle === planId ? 'is-selected' : ''}`}
+                          className={`billing-option${billingCycle === planId ? ' is-selected' : ''}`}
                         >
                           <input
                             type="radio"
@@ -282,6 +283,11 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
                           <span className="radio-dot" />
                           <strong>{formatNaira(plan.amountNaira)}</strong>
                           <span>{plan.pickerLabel}</span>
+                          {isPopular ? (
+                            <span className="pill-badge badge-popular billing-popular-pill">
+                              Most Popular
+                            </span>
+                          ) : null}
                         </label>
                       )
                     })}

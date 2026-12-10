@@ -196,7 +196,7 @@ export default function AddUserPage() {
             <p className="dt-tips-lead">Need to create a family tree for this user?</p>
             <Link to="/create-family-tree" className="dt-btn-outline dt-btn-outline--block">
               <IconPlusSquare size={18} />
-              Create Family Tree for User
+              Edit Family Tree for User
             </Link>
           </section>
           <section className="dt-tips-card">

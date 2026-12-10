@@ -2,7 +2,7 @@
 export const PREMIUM_CHECKOUT_ENABLED = true
 
 /** One-time (non-recurring) premium access plans. Amounts in Nigerian Naira. */
-export type PremiumPlanId = '7day' | 'monthly' | 'quarterly' | 'yearly'
+export type PremiumPlanId = 'daily' | '7day' | 'monthly' | 'quarterly' | 'yearly'
 
 /** Pre-selected plan on Premium / checkout (₦1,000 monthly). */
 export const DEFAULT_PREMIUM_PLAN_ID: PremiumPlanId = 'monthly'
@@ -19,6 +19,14 @@ export type PremiumPlan = {
 }
 
 export const PREMIUM_PLANS: Record<PremiumPlanId, PremiumPlan> = {
+  daily: {
+    id: 'daily',
+    amountNaira: 100,
+    priceSuffix: '/ day',
+    pickerLabel: '/ daily',
+    accessDays: 1,
+    recurring: false,
+  },
   '7day': {
     id: '7day',
     amountNaira: 500,
@@ -54,6 +62,7 @@ export const PREMIUM_PLANS: Record<PremiumPlanId, PremiumPlan> = {
 }
 
 export const PREMIUM_PLAN_ORDER: PremiumPlanId[] = [
+  'daily',
   '7day',
   'monthly',
   'quarterly',

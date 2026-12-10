@@ -464,8 +464,8 @@ export default function CreateFamilyTreePage() {
   return (
     <>
       <AdminPageToolbar
-        title="Create Family Tree"
-        subtitle="View and assist users who requested help to create family tree."
+        title="Edit Family Tree"
+        subtitle="Open a request and edit that user’s tree — add, update, or remove relatives for the right person."
       />
 
       {/* Main Container */}
@@ -806,7 +806,7 @@ export default function CreateFamilyTreePage() {
                       }}
                     >
                       <IconTree size={16} />
-                      Start Building Family Tree
+                      Edit Family Tree
                     </button>
                   </div>
 
@@ -1062,6 +1062,7 @@ export default function CreateFamilyTreePage() {
           focusName={activeTreeUser.name}
           treeOwnerUid={writeTarget.treeOwnerUid}
           builtForMemberId={writeTarget.builtForMemberId}
+          treeMembers={userTreeData.members}
           onClose={() => setActiveAddModalRole(null)}
           onCreated={() => {
             setActiveAddModalRole(null)
@@ -1081,6 +1082,7 @@ export default function CreateFamilyTreePage() {
             resolveMemberWriteTarget(editingMember)?.builtForMemberId ??
             writeTarget.builtForMemberId
           }
+          treeMembers={userTreeData.members}
           editingMember={editingMember}
           onClose={() => setEditingMember(null)}
           onCreated={() => {
@@ -2223,12 +2225,84 @@ function todayIsoDate() {
   return new Date().toISOString().slice(0, 10)
 }
 
+type AdminParentOption = { id: string; label: string }
+
+function normalizeAdminGender(value: string | null | undefined): 'male' | 'female' | 'other' | null {
+  const g = String(value ?? '')
+    .trim()
+    .toLowerCase()
+  if (g === 'male' || g === 'm' || g === 'man') return 'male'
+  if (g === 'female' || g === 'f' || g === 'woman') return 'female'
+  if (g === 'other') return 'other'
+  return null
+}
+
+/** Parent pick lists for admin add-child / add-sibling (mirrors user-app ParentSelectFields). */
+function adminParentPickOptions(
+  role: AddRoleType,
+  members: AdminTreeMember[],
+): { fathers: AdminParentOption[]; mothers: AdminParentOption[] } {
+  const self = members.find((m) => m.isSelf)
+  const selfGender = normalizeAdminGender(self?.gender)
+  const selfOption: AdminParentOption | null = self
+    ? {
+        id: self.id.startsWith('inviter-') ? 'self' : self.id,
+        label: `${self.name.replace(/\s*\(Self\)\s*$/i, '')} (focus)`,
+      }
+    : null
+
+  if (role === 'child') {
+    const spouses = members.filter((m) => !m.isSelf && m.rawRole === 'spouse')
+    const fathers: AdminParentOption[] = []
+    const mothers: AdminParentOption[] = []
+    if (selfOption && (selfGender === 'male' || !selfGender)) fathers.push(selfOption)
+    if (selfOption && (selfGender === 'female' || !selfGender)) mothers.push(selfOption)
+    for (const spouse of spouses) {
+      const g =
+        normalizeAdminGender(spouse.gender) ||
+        (selfGender === 'male' ? 'female' : selfGender === 'female' ? 'male' : null)
+      const opt = { id: spouse.id, label: spouse.name }
+      if (g === 'male' || !g) fathers.push(opt)
+      if (g === 'female' || !g) mothers.push(opt)
+    }
+    return { fathers, mothers }
+  }
+
+  if (role === 'sibling') {
+    const parents = members.filter(
+      (m) =>
+        !m.isSelf &&
+        (m.rawRole === 'parent' || m.rawRole === 'father' || m.rawRole === 'mother'),
+    )
+    const fathers: AdminParentOption[] = []
+    const mothers: AdminParentOption[] = []
+    for (const parent of parents) {
+      const opt = { id: parent.id, label: parent.name }
+      if (parent.parentSlot === 'father' || normalizeAdminGender(parent.gender) === 'male') {
+        fathers.push(opt)
+      } else if (
+        parent.parentSlot === 'mother' ||
+        normalizeAdminGender(parent.gender) === 'female'
+      ) {
+        mothers.push(opt)
+      } else {
+        fathers.push(opt)
+        mothers.push(opt)
+      }
+    }
+    return { fathers, mothers }
+  }
+
+  return { fathers: [], mothers: [] }
+}
+
 /* Modal for Admin to Add / Edit Relative for the focused person */
 function AddRelativeModal({
   role,
   focusName,
   treeOwnerUid,
   builtForMemberId,
+  treeMembers = [],
   editingMember = null,
   onClose,
   onCreated,
@@ -2237,6 +2311,7 @@ function AddRelativeModal({
   focusName: string
   treeOwnerUid: string
   builtForMemberId: string | null
+  treeMembers?: AdminTreeMember[]
   editingMember?: AdminTreeMember | null
   onClose: () => void
   onCreated: () => void
@@ -2258,6 +2333,11 @@ function AddRelativeModal({
         last: editingMember.lastName?.trim() || splitName(editingMember.name).last,
       }
     : { first: '', middle: '', last: '' }
+
+  const parentOptions = useMemo(
+    () => adminParentPickOptions(role, treeMembers),
+    [role, treeMembers],
+  )
 
   const [firstName, setFirstName] = useState(initialNames.first)
   const [middleName, setMiddleName] = useState(initialNames.middle)
@@ -2291,8 +2371,19 @@ function AddRelativeModal({
   const [siblingRelationship, setSiblingRelationship] = useState(
     editingMember?.siblingRelationship || 'brother',
   )
+  const [sharedFatherId, setSharedFatherId] = useState('')
+  const [sharedMotherId, setSharedMotherId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (parentOptions.fathers.length === 1 && !sharedFatherId) {
+      setSharedFatherId(parentOptions.fathers[0].id)
+    }
+    if (parentOptions.mothers.length === 1 && !sharedMotherId) {
+      setSharedMotherId(parentOptions.mothers[0].id)
+    }
+  }, [parentOptions, sharedFatherId, sharedMotherId])
 
   const roleTitleMap: Record<AddRoleType, string> = {
     grandparent: 'Grandparent',
@@ -2341,6 +2432,14 @@ function AddRelativeModal({
       parentKind: role === 'parent' ? parentKind : null,
       lineageSide: role === 'grandparent' ? lineageSide : null,
       siblingRelationship: role === 'sibling' ? siblingRelationship : null,
+      sharedFatherMemberId:
+        role === 'child' || role === 'sibling'
+          ? sharedFatherId.replace(/__as_mother$/, '').trim() || null
+          : null,
+      sharedMotherMemberId:
+        role === 'child' || role === 'sibling'
+          ? sharedMotherId.replace(/__as_mother$/, '').trim() || null
+          : null,
     } as const
 
     try {
@@ -2570,6 +2669,63 @@ function AddRelativeModal({
 
           <section>
             <h4 style={sectionTitleStyle}>2. Relationship details</h4>
+            {role === 'child' || role === 'sibling' ? (
+              <div style={{ marginBottom: '0.85rem' }}>
+                <p style={{ margin: '0 0 0.55rem', fontSize: '0.78rem', color: '#5c6456', lineHeight: 1.4 }}>
+                  {role === 'child'
+                    ? `Choose which parent(s) this child belongs to under ${focusName}. Required when there are multiple spouses.`
+                    : `Choose which shared parent(s) link this sibling to ${focusName} (full / half / step).`}
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+                  <div>
+                    <label style={fieldLabelStyle}>Father</label>
+                    <select
+                      value={sharedFatherId}
+                      onChange={(e) => setSharedFatherId(e.target.value)}
+                      required={role === 'child' && parentOptions.fathers.length > 0}
+                      style={fieldInputStyle}
+                    >
+                      <option value="">Select father</option>
+                      {parentOptions.fathers.map((opt) => (
+                        <option key={`f-${opt.id}`} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {parentOptions.fathers.length === 0 ? (
+                      <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', color: '#5c6456' }}>
+                        {role === 'child'
+                          ? 'Set gender on the focus person or add a male spouse first.'
+                          : 'Add parents on this tree first to link half/step siblings.'}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div>
+                    <label style={fieldLabelStyle}>Mother</label>
+                    <select
+                      value={sharedMotherId}
+                      onChange={(e) => setSharedMotherId(e.target.value)}
+                      required={role === 'child' && parentOptions.mothers.length > 0}
+                      style={fieldInputStyle}
+                    >
+                      <option value="">Select mother</option>
+                      {parentOptions.mothers.map((opt) => (
+                        <option key={`m-${opt.id}`} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {parentOptions.mothers.length === 0 ? (
+                      <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', color: '#5c6456' }}>
+                        {role === 'child'
+                          ? 'Set gender on the focus person or add a female spouse first.'
+                          : 'Add parents on this tree first to link half/step siblings.'}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
             {role === 'spouse' ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
                 <div>

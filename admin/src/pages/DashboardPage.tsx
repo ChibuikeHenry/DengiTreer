@@ -129,7 +129,7 @@ export default function DashboardPage() {
               <Link to="/add-user" className="dt-quick-btn">Add User</Link>
             </li>
             <li>
-              <Link to="/create-family-tree" className="dt-quick-btn">Create Family Tree</Link>
+              <Link to="/create-family-tree" className="dt-quick-btn">Edit Family Tree</Link>
             </li>
           </ul>
         </section>

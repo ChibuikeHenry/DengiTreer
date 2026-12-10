@@ -505,12 +505,16 @@ export function useUserFamilyTree(uid: string | null) {
             photoUrl,
             relationship: 'Self (Tree Owner)',
             rawRole: 'self',
+            gender: typeof uData.gender === 'string' ? uData.gender : null,
+            firstName: typeof uData.firstName === 'string' ? uData.firstName : null,
+            lastName: typeof uData.lastName === 'string' ? uData.lastName : null,
             memberStatus: 'living',
             claimed: true,
             claimedByUid: uid,
             targetTreeUid: uid,
             addedDate: joined,
             isSelf: true,
+            editable: false,
           },
         }
 

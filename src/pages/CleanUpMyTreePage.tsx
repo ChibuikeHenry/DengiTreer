@@ -6,7 +6,10 @@ import {
   CLEAN_UP_MY_TREE_CHECKOUT_ENABLED,
   formatCleanUpMyTreePrice,
 } from '../lib/cleanUpMyTreeService'
-import { createCleanUpTreeRequest } from '../lib/cleanUpTreeRequest'
+import {
+  createCleanUpTreeRequest,
+  queueTreeCleanupRequestWithoutPayment,
+} from '../lib/cleanUpTreeRequest'
 import { profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
 
 const ISSUE_OPTIONS = [
@@ -65,7 +68,7 @@ export default function CleanUpMyTreePage() {
     setError('')
     setSubmitting(true)
     try {
-      await createCleanUpTreeRequest({
+      const requestId = await createCleanUpTreeRequest({
         uid: user.uid,
         fullName,
         email,
@@ -74,6 +77,9 @@ export default function CleanUpMyTreePage() {
         issues,
         checkoutEnabled: CLEAN_UP_MY_TREE_CHECKOUT_ENABLED,
       })
+      if (!CLEAN_UP_MY_TREE_CHECKOUT_ENABLED) {
+        await queueTreeCleanupRequestWithoutPayment(requestId)
+      }
       setSubmitted(true)
     } catch (err) {
       console.error(err)
