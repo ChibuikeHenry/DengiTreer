@@ -176,5 +176,15 @@ export async function completeInvitationAccept(options: {
     console.error('ensureFamilyGroupChatForJoinedUser failed', err)
   }
 
+  try {
+    const { attachPendingDirectChatsOnJoin } = await import('./pendingDirectChats')
+    await attachPendingDirectChatsOnJoin({
+      inviteToken: options.token,
+      joinedUid: options.joinedUid,
+    })
+  } catch (err) {
+    console.error('attachPendingDirectChatsOnJoin failed', err)
+  }
+
   return role
 }

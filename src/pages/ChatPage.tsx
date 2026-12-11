@@ -7,15 +7,22 @@ import {
   awaitingFirstReplyMessage,
   chatDisplayName,
   ensureMyFamilyGroupChat,
-  getOrCreateDirectChat,
+  directChatId,
   isAwaitingPeerFirstReply,
+  isBroadcastChat,
   isFamilyChat,
+  isPendingPeerId,
   otherParticipantId,
   participantDisplayName,
+  PENDING_PEER_PREFIX,
+  pendingPeerId,
+  PLATFORM_BROADCAST_CHAT_ID,
   sendChatMessage,
+  sendDirectChatMessage,
   subscribeChat,
   subscribeChatMessages,
   subscribeMyChats,
+  subscribePlatformBroadcast,
   type ChatMessage,
   type ChatSummary,
 } from '../lib/chat'
@@ -27,7 +34,6 @@ import {
   treeMemberRoleLabel,
   type TreeMember,
 } from '../lib/familyTreeMembers'
-import { getCallableErrorMessage } from '../lib/invitations'
 import { isClaimedTreeMember } from '../lib/profileClaim'
 import {
   fetchUserProfile,
@@ -36,6 +42,10 @@ import {
   resolveUserProfileForForm,
 } from '../lib/userProfile'
 
+function pendingChatId(myUid: string, inviteToken: string) {
+  return directChatId(myUid, pendingPeerId(inviteToken))
+}
+
 function formatMessageTime(date: Date | null) {
   if (!date) return ''
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -43,18 +53,19 @@ function formatMessageTime(date: Date | null) {
 
 export default function ChatPage() {
   const { chatId: chatIdParam } = useParams<{ chatId?: string }>()
-  const chatId = chatIdParam ? decodeURIComponent(chatIdParam) : ''
+  const chatId = chatIdParam ? decodeURIComponent(chatIdParam).trim() : ''
   const navigate = useNavigate()
   const { user } = useAuth()
+  const viewingBroadcast = isBroadcastChat(chatId)
 
   const [members, setMembers] = useState<TreeMember[]>([])
   const [chats, setChats] = useState<ChatSummary[]>([])
+  const [broadcastChat, setBroadcastChat] = useState<ChatSummary | null>(null)
   const [chat, setChat] = useState<ChatSummary | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
-  const [startingUid, setStartingUid] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [myName, setMyName] = useState('You')
   const [myChatEnabled, setMyChatEnabled] = useState(true)
@@ -94,10 +105,23 @@ export default function ChatPage() {
       setChats([])
       return
     }
-    return subscribeMyChats(
-      user.uid,
-      setChats,
-      (err) => setError(err.message),
+    return subscribeMyChats(user.uid, setChats, () => {
+      // Private chat list errors must not block announcements.
+    })
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setBroadcastChat(null)
+      return
+    }
+    return subscribePlatformBroadcast(
+      (next) => {
+        setBroadcastChat(next)
+      },
+      () => {
+        // Keep the pinned announcements row even if the doc listen flaps on refresh.
+      },
     )
   }, [user?.uid])
 
@@ -111,29 +135,64 @@ export default function ChatPage() {
       chatId,
       (next) => {
         setChat(next)
+        // Announcements are public to every signed-in user (empty participantIds).
+        if (viewingBroadcast || (next != null && isBroadcastChat(next))) {
+          setError('')
+          return
+        }
+        // Pending invite thread: chat doc may not exist until the first message is sent.
+        if (!next && chatId.includes(`_${PENDING_PEER_PREFIX}`)) {
+          setError('')
+          return
+        }
         if (next && !next.participantIds.includes(user.uid)) {
           setError('You do not have access to this chat.')
+          return
         }
+        setError('')
       },
-      (err) => setError(err.message),
+      (err) => {
+        if (viewingBroadcast || chatId.includes(`_${PENDING_PEER_PREFIX}`)) {
+          // Missing pending chat doc is expected before the first send.
+          setError('')
+          return
+        }
+        setError(err.message)
+      },
     )
-  }, [chatId, user?.uid])
+  }, [chatId, user?.uid, viewingBroadcast])
 
   useEffect(() => {
     if (!chatId || !user?.uid) {
       setMessages([])
       return
     }
-    return subscribeChatMessages(chatId, setMessages, (err) => setError(err.message))
-  }, [chatId, user?.uid])
+    return subscribeChatMessages(
+      chatId,
+      (next) => {
+        setMessages(next)
+        if (viewingBroadcast) setError('')
+      },
+      (err) => {
+        if (viewingBroadcast) {
+          setError(
+            'Could not load announcements right now. Refresh once — every member can read these.',
+          )
+          return
+        }
+        setError(err.message)
+      },
+    )
+  }, [chatId, user?.uid, viewingBroadcast])
 
   useEffect(() => {
-    if (!chat || !user?.uid || isFamilyChat(chat)) {
+    if (!chat || !user?.uid || isFamilyChat(chat) || isBroadcastChat(chat) || viewingBroadcast) {
       setPeerChatEnabled(true)
       return
     }
     const peerUid = otherParticipantId(chat, user.uid)
-    if (!peerUid) {
+    if (!peerUid || isPendingPeerId(peerUid)) {
+      // Not-yet-joined relatives can still receive the first message.
       setPeerChatEnabled(true)
       return
     }
@@ -148,7 +207,7 @@ export default function ChatPage() {
     return () => {
       cancelled = true
     }
-  }, [chat, user?.uid])
+  }, [chat, user?.uid, viewingBroadcast])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -188,43 +247,101 @@ export default function ChatPage() {
   const listItems = useMemo(() => {
     const familyChats = chats.filter((c) => isFamilyChat(c))
     const memberRows = sidebarMembers.map((member) => {
+      const pendingId =
+        member.id && !member.id.startsWith('inviter-') ? pendingPeerId(member.id) : ''
+      // Claimed or not-yet-joined relatives can receive a first DM (one message until reply).
       const canDm =
-        isClaimedTreeMember(member) &&
-        Boolean(member.joinedUid) &&
-        member.chatEnabled !== false
-      const existing = chats.find(
-        (c) =>
-          !isFamilyChat(c) &&
-          member.joinedUid &&
-          c.participantIds.includes(member.joinedUid),
-      )
+        member.chatEnabled !== false &&
+        (Boolean(member.joinedUid) || Boolean(pendingId)) &&
+        !member.id.startsWith('inviter-')
+      const existing = chats.find((c) => {
+        if (isFamilyChat(c) || isBroadcastChat(c)) return false
+        if (member.joinedUid && c.participantIds.includes(member.joinedUid)) return true
+        if (pendingId && c.participantIds.includes(pendingId)) return true
+        if (c.pendingInviteToken && c.pendingInviteToken === member.id) return true
+        return false
+      })
       return { kind: 'member' as const, member, chat: existing ?? null, canDm }
     })
+    // Always pin announcements — channel is public to signed-in users even before
+    // the first snapshot resolves (and even if the chat doc listen briefly fails).
+    const broadcastRow = [
+      {
+        kind: 'broadcast' as const,
+        chat:
+          broadcastChat ??
+          ({
+            id: PLATFORM_BROADCAST_CHAT_ID,
+            type: 'broadcast' as const,
+            title: 'DengiTree Announcements',
+            treeOwnerUid: null,
+            requesterUid: null,
+            pendingInviteToken: null,
+            participantIds: [],
+            participantNames: {},
+            lastMessage: '',
+            lastMessageAt: null,
+            updatedAt: null,
+          } satisfies ChatSummary),
+      },
+    ]
     return [
+      ...broadcastRow,
       ...familyChats.map((c) => ({ kind: 'family' as const, chat: c })),
       ...memberRows,
     ]
-  }, [chats, sidebarMembers])
+  }, [broadcastChat, chats, sidebarMembers])
 
-  const title = chat && user?.uid ? chatDisplayName(chat, user.uid) : ''
+  const pendingThreadMember =
+    user?.uid && chatId
+      ? sidebarMembers.find((m) => {
+          if (m.id.startsWith('inviter-')) return false
+          if (!m.joinedUid && chatId === pendingChatId(user.uid, m.id)) return true
+          if (m.joinedUid && chatId === directChatId(user.uid, m.joinedUid)) return true
+          return false
+        })
+      : undefined
+  const title =
+    viewingBroadcast || (chat != null && isBroadcastChat(chat))
+      ? chat?.title?.trim() || 'DengiTree Announcements'
+      : pendingThreadMember
+        ? pendingThreadMember.displayName
+        : chat && user?.uid
+          ? chatDisplayName(chat, user.uid)
+          : ''
   const family = chat ? isFamilyChat(chat) : false
-  const isParticipant = Boolean(chat && user?.uid && chat.participantIds.includes(user.uid))
+  const broadcast = viewingBroadcast || (chat != null && isBroadcastChat(chat))
+  const isParticipant = Boolean(
+    broadcast ||
+      pendingThreadMember ||
+      (chat && user?.uid && chat.participantIds.includes(user.uid)) ||
+      // Deterministic direct-chat URLs are owned by the signed-in user.
+      (user?.uid && chatId.startsWith(`${user.uid}_`)) ||
+      (user?.uid && chatId.endsWith(`_${user.uid}`)),
+  )
   const awaitingFirstReply = Boolean(
     chat &&
       user?.uid &&
       !family &&
+      !broadcast &&
       isAwaitingPeerFirstReply(messages, user.uid),
   )
   const canCompose = Boolean(
-    isParticipant && myChatEnabled && (family || peerChatEnabled) && !awaitingFirstReply,
+    !broadcast &&
+      isParticipant &&
+      myChatEnabled &&
+      (family || peerChatEnabled || Boolean(pendingThreadMember) || Boolean(chatId && !family && !broadcast)) &&
+      !awaitingFirstReply,
   )
-  const composeBlockedNote = !myChatEnabled
-    ? 'Chat is turned off in your profile. You cannot send or receive messages.'
-    : !family && !peerChatEnabled
-      ? `${title || 'This person'} has chat turned off, so they cannot send or receive messages.`
-      : awaitingFirstReply
-        ? awaitingFirstReplyMessage(title)
-        : null
+  const composeBlockedNote = broadcast
+    ? 'Announcements from DengiTree are read-only. Only admins can post here.'
+    : !myChatEnabled
+      ? 'Chat is turned off in your profile. You cannot send or receive messages.'
+      : !family && !peerChatEnabled
+        ? `${title || 'This person'} has chat turned off, so they cannot send or receive messages.`
+        : awaitingFirstReply
+          ? awaitingFirstReplyMessage(title)
+          : null
 
   type FamilyGroupMemberRow = {
     key: string
@@ -334,46 +451,93 @@ export default function ChatPage() {
 
   const familyGroupCount = groupMembers.length
 
-  async function openDirectChatWithUid(peerUid: string, peerName: string) {
-    if (!user?.uid || !peerUid || peerUid === user.uid || startingUid) return
-    setStartingUid(peerUid)
+  function openDirectChatWithUid(peerUid: string, _peerName: string) {
+    if (!user?.uid || !peerUid || peerUid === user.uid) return
     setError('')
     setShowGroupInfo(false)
-    try {
-      const existing = chats.find(
-        (c) => !isFamilyChat(c) && c.participantIds.includes(peerUid),
-      )
-      const id =
-        existing?.id ??
-        (await getOrCreateDirectChat({
-          myUid: user.uid,
-          peerUid,
-          myName,
-          peerName,
-        }))
-      navigate(`/home/chat/${encodeURIComponent(id)}`)
-    } catch (err) {
-      setError(getCallableErrorMessage(err))
-    } finally {
-      setStartingUid(null)
-    }
+    const existing = chats.find(
+      (c) => !isFamilyChat(c) && !isBroadcastChat(c) && c.participantIds.includes(peerUid),
+    )
+    const id = existing?.id ?? directChatId(user.uid, peerUid)
+    navigate(`/home/chat/${encodeURIComponent(id)}`)
   }
 
-  async function openMemberChat(member: TreeMember) {
-    if (!member.joinedUid) return
-    await openDirectChatWithUid(member.joinedUid, member.displayName)
+  function openMemberChat(member: TreeMember) {
+    if (!user?.uid) return
+    if (member.id.startsWith('inviter-')) return
+    const peerKey = member.joinedUid?.trim() || pendingPeerId(member.id)
+    if (!peerKey) return
+
+    setError('')
+    setShowGroupInfo(false)
+
+    const existing = chats.find((c) => {
+      if (isFamilyChat(c) || isBroadcastChat(c)) return false
+      if (member.joinedUid && c.participantIds.includes(member.joinedUid)) return true
+      const pendingId = pendingPeerId(member.id)
+      if (pendingId && c.participantIds.includes(pendingId)) return true
+      if (c.pendingInviteToken && c.pendingInviteToken === member.id) return true
+      return false
+    })
+    // Always navigate immediately — first Send creates the chat via callable.
+    const id =
+      existing?.id ||
+      (member.joinedUid
+        ? directChatId(user.uid, member.joinedUid)
+        : pendingChatId(user.uid, member.id))
+    navigate(`/home/chat/${encodeURIComponent(id)}`)
   }
 
   async function handleSend(e: FormEvent) {
     e.preventDefault()
-    if (!user?.uid || !chatId || sending || !canCompose) return
+    if (!user?.uid || sending || !canCompose) return
     const text = draft.trim()
     if (!text) return
     setSending(true)
     setError('')
     try {
-      await sendChatMessage(chatId, user.uid, text)
+      if (family || broadcast) {
+        if (!chatId) return
+        await sendChatMessage(chatId, user.uid, text)
+        setDraft('')
+        return
+      }
+
+      // All 1:1 DMs (joined or invite-pending) go through the callable.
+      const selectedMember =
+        sidebarMembers.find((m) => {
+          if (m.id.startsWith('inviter-')) return false
+          if (m.joinedUid && chatId === directChatId(user.uid, m.joinedUid)) return true
+          if (!m.joinedUid && chatId === pendingChatId(user.uid, m.id)) return true
+          const pendingId = pendingPeerId(m.id)
+          if (chat?.participantIds.includes(pendingId)) return true
+          if (m.joinedUid && chat?.participantIds.includes(m.joinedUid)) return true
+          if (chat?.pendingInviteToken === m.id) return true
+          return false
+        }) || null
+
+      const peerUid =
+        selectedMember?.joinedUid?.trim() ||
+        (selectedMember ? pendingPeerId(selectedMember.id) : '') ||
+        (chat ? otherParticipantId(chat, user.uid) : '') ||
+        ''
+
+      if (!peerUid) {
+        setError('Choose someone to message.')
+        return
+      }
+
+      const result = await sendDirectChatMessage({
+        text,
+        peerUid,
+        peerName: selectedMember?.displayName || title || 'Family member',
+        myName,
+        inviteToken: selectedMember?.id || chat?.pendingInviteToken || null,
+      })
       setDraft('')
+      if (result.chatId && result.chatId !== chatId) {
+        navigate(`/home/chat/${encodeURIComponent(result.chatId)}`)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send message.')
     } finally {
@@ -420,6 +584,34 @@ export default function ChatPage() {
             <li className="chat-member-empty">No family members on your tree yet.</li>
           ) : (
             listItems.map((item) => {
+              if (item.kind === 'broadcast') {
+                const active = item.chat.id === chatId
+                return (
+                  <li key={item.chat.id}>
+                    <button
+                      type="button"
+                      className={`chat-member-row${active ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setShowGroupInfo(false)
+                        navigate(`/home/chat/${encodeURIComponent(item.chat.id)}`)
+                      }}
+                    >
+                      <span className="chat-member-avatar is-family" aria-hidden="true">
+                        DT
+                      </span>
+                      <span className="chat-member-meta">
+                        <strong>{chatDisplayName(item.chat, user?.uid ?? '')}</strong>
+                        <span>
+                          {item.chat.lastMessage?.trim()
+                            ? item.chat.lastMessage
+                            : 'Official announcements'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              }
+
               if (item.kind === 'family') {
                 const active = item.chat.id === chatId
                 const count =
@@ -451,22 +643,40 @@ export default function ChatPage() {
               }
 
               const { member, canDm } = item
+              const pendingId = pendingPeerId(member.id)
               const active =
                 Boolean(item.chat && item.chat.id === chatId) ||
-                Boolean(chat && member.joinedUid && chat.participantIds.includes(member.joinedUid))
+                Boolean(
+                  user?.uid &&
+                    (member.joinedUid
+                      ? chatId === directChatId(user.uid, member.joinedUid)
+                      : chatId === pendingChatId(user.uid, member.id)),
+                ) ||
+                Boolean(
+                  chat &&
+                    ((member.joinedUid && chat.participantIds.includes(member.joinedUid)) ||
+                      (pendingId && chat.participantIds.includes(pendingId))),
+                )
               const role =
                 memberRelationshipLabel(member) ?? treeMemberRoleLabel(member) ?? 'Family'
+              const claimed = isClaimedTreeMember(member) && Boolean(member.joinedUid)
               return (
                 <li key={member.id}>
                   <button
                     type="button"
-                    className={`chat-member-row${active ? ' is-active' : ''}${canDm ? '' : ' is-pending'}`}
-                    disabled={!canDm || startingUid === member.joinedUid}
+                    className={`chat-member-row${active ? ' is-active' : ''}${canDm ? '' : ' is-disabled'}`}
+                    disabled={!canDm}
                     onClick={() => {
                       if (!canDm) return
-                      void openMemberChat(member)
+                      openMemberChat(member)
                     }}
-                    title={canDm ? undefined : 'This relative needs a DengiTree account to chat'}
+                    title={
+                      canDm
+                        ? claimed
+                          ? undefined
+                          : 'Send a first message — they can reply after joining DengiTree'
+                        : 'This relative cannot be messaged yet'
+                    }
                   >
                     <ProfileAvatar
                       photoURL={member.photoURL}
@@ -478,7 +688,13 @@ export default function ChatPage() {
                     />
                     <span className="chat-member-meta">
                       <strong>{member.displayName}</strong>
-                      <span>{canDm ? role : `${role} · not on DengiTree yet`}</span>
+                      <span>
+                        {claimed
+                          ? role
+                          : canDm
+                            ? `${role} · invite pending · 1st message OK`
+                            : `${role} · not on DengiTree yet`}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -500,19 +716,26 @@ export default function ChatPage() {
             <div className="chat-thread-empty">
               <p>Select a family member to start chatting.</p>
             </div>
-          ) : !chat ? (
+          ) : !chat &&
+            !viewingBroadcast &&
+            !pendingThreadMember &&
+            !(user?.uid && (chatId.startsWith(`${user.uid}_`) || chatId.endsWith(`_${user.uid}`))) ? (
             <p className="messages-empty">Loading chat…</p>
           ) : (
             <>
               <header className="chat-thread-panel-head">
                 <div className="chat-thread-panel-head-main">
-                  {family ? (
+                  {family || broadcast ? (
                     <span className="chat-group-badge" aria-hidden="true">
-                      F
+                      {broadcast ? 'DT' : 'F'}
                     </span>
                   ) : null}
                   <div>
-                    <h2>{title}</h2>
+                    <h2>
+                      {title ||
+                        pendingThreadMember?.displayName ||
+                        (viewingBroadcast ? 'DengiTree Announcements' : '')}
+                    </h2>
                     {family ? (
                       <button
                         type="button"
@@ -523,6 +746,10 @@ export default function ChatPage() {
                         {familyGroupCount === 1 ? '' : 's'}
                         <span aria-hidden="true">{showGroupInfo ? ' ▴' : ' ▾'}</span>
                       </button>
+                    ) : broadcast ? (
+                      <p>Official DengiTree announcements</p>
+                    ) : pendingThreadMember && !pendingThreadMember.joinedUid ? (
+                      <p>Invite pending · you can send 1 message until they reply</p>
                     ) : (
                       <p>Family member</p>
                     )}
@@ -569,15 +796,19 @@ export default function ChatPage() {
                   </p>
                 ) : (
                   messages.map((message) => {
-                    const mine = message.senderId === user?.uid
-                    const senderLabel = participantDisplayName(chat, message.senderId)
+                    const mine = !broadcast && message.senderId === user?.uid
+                    const senderLabel =
+                      message.senderLabel?.trim() ||
+                      (chat
+                        ? participantDisplayName(chat, message.senderId, 'DengiTree Admin')
+                        : 'DengiTree Admin')
                     return (
                       <div
                         key={message.id}
                         className={`chat-bubble-row${mine ? ' is-mine' : ''}`}
                       >
                         <div className={`chat-bubble${mine ? ' is-mine' : ''}`}>
-                          {family && !mine ? (
+                          {(family || broadcast) && !mine ? (
                             <span className="chat-bubble-sender">{senderLabel}</span>
                           ) : null}
                           <p>{message.text}</p>
@@ -690,10 +921,9 @@ export default function ChatPage() {
                       <button
                         type="button"
                         className="chat-group-member-dm"
-                        disabled={startingUid === member.uid}
-                        onClick={() => void openDirectChatWithUid(member.uid!, member.name)}
+                        onClick={() => openDirectChatWithUid(member.uid!, member.name)}
                       >
-                        {startingUid === member.uid ? '…' : 'Chat'}
+                        Chat
                       </button>
                     ) : null}
                   </div>

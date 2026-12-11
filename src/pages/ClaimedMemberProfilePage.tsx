@@ -4,7 +4,7 @@ import FamilyLibraryTaggedPhotos from '../components/FamilyLibraryTaggedPhotos'
 import ProfileAvatar from '../components/ProfileAvatar'
 import { useAuth } from '../context/AuthContext'
 import { formatBioForDisplay } from '../lib/bio'
-import { getOrCreateDirectChat } from '../lib/chat'
+import { getOrCreateDirectChat, pendingPeerId } from '../lib/chat'
 import {
   avatarGenderToneForMember,
   buildTreeAvatarViewer,
@@ -175,12 +175,12 @@ export default function ClaimedMemberProfilePage() {
   const bio = formatBioForDisplay(member.bio)
   const genderTone = avatarGenderToneForMember(member, avatarViewer)
   const claimed = isClaimedTreeMember(member)
-  const peerUid = member.joinedUid?.trim() || null
+  const peerUid = member.joinedUid?.trim() || pendingPeerId(member.id)
   const canChat = Boolean(
-    claimed &&
-      peerUid &&
+    peerUid &&
       user?.uid &&
       peerUid !== user.uid &&
+      !member.id.startsWith('inviter-') &&
       member.chatEnabled !== false,
   )
 
@@ -195,6 +195,7 @@ export default function ClaimedMemberProfilePage() {
         peerUid,
         myName: viewerName,
         peerName,
+        inviteToken: member.id,
       })
       navigate(`/home/chat/${encodeURIComponent(chatId)}`)
     } catch (err) {

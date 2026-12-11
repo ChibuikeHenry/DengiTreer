@@ -1,5 +1,6 @@
 import type { AdminPermission } from './adminPermissions'
 import {
+  IconBroadcast,
   IconCalendar,
   IconFolder,
   IconMail,
@@ -43,6 +44,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     permission: 'manage_invitations',
   },
   { to: '/concessions', label: 'Concession Review', icon: IconCalendar, permission: null },
+  { to: '/broadcast', label: 'Broadcast Chat', icon: IconBroadcast, permission: null },
   { to: '/support-tickets', label: 'Support Tickets', icon: IconMail, permission: null },
   { to: '/privacy', label: 'Privacy & Safety', icon: IconFolder, permission: 'manage_privacy' },
   { to: '/settings', label: 'Settings', icon: IconSettings, permission: null },

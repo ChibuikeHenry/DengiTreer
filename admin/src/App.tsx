@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage'
 import AddUserPage from './pages/AddUserPage'
 import CreateFamilyTreePage from './pages/CreateFamilyTreePage'
 import AdminSettingsPage from './pages/AdminSettingsPage'
+import BroadcastChatPage from './pages/BroadcastChatPage'
 import ConcessionReviewPage from './pages/ConcessionReviewPage'
 import SupportTicketsPage from './pages/SupportTicketsPage'
 import PrivacySafetyPage from './pages/PrivacySafetyPage'
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="profile-claims" element={<ProfileClaimsPage />} />
           <Route path="privacy" element={<PrivacySafetyPage />} />
           <Route path="concessions" element={<ConcessionReviewPage />} />
+          <Route path="broadcast" element={<BroadcastChatPage />} />
           <Route path="support-tickets" element={<SupportTicketsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>

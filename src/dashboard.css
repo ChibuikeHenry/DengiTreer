@@ -3043,8 +3043,16 @@
   border-style: dashed;
 }
 
-.chat-member-row.is-pending {
+.chat-member-row.is-pending,
+.chat-member-row.is-disabled {
   opacity: 0.72;
+}
+
+.chat-member-row.is-disabled {
+  cursor: not-allowed;
+}
+
+.chat-member-row:disabled {
   cursor: not-allowed;
 }
 

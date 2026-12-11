@@ -234,9 +234,10 @@ service cloud.firestore {
       allow read, write: if isAdmin();
 
       // Platform announcements: every signed-in user can read the shared channel.
+      // Direct-chat get must work for missing docs too (client checks existence first).
       allow get: if isAuthed() && (
         isPlatformBroadcastChat(chatId)
-        || (resource == null && isDirectChatIdForMe(chatId))
+        || isDirectChatIdForMe(chatId)
         || (resource != null && request.auth.uid in resource.data.participantIds)
       );
 
@@ -244,6 +245,7 @@ service cloud.firestore {
         && resource != null
         && (
           isPlatformBroadcastChat(chatId)
+          || resource.data.type == 'broadcast'
           || request.auth.uid in resource.data.participantIds
         );
 
@@ -266,18 +268,25 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read, write: if isAdmin();
 
-        allow read: if isAuthed()
-          && exists(/databases/$(database)/documents/chats/$(chatId))
-          && (
-            isPlatformBroadcastChat(chatId)
-            || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
-          );
+        // Any signed-in user may read announcement messages. Do not require a
+        // participantIds membership check for platform_broadcast.
+        allow read: if isAuthed() && (
+          isPlatformBroadcastChat(chatId)
+          || (
+            exists(/databases/$(database)/documents/chats/$(chatId))
+            && (
+              get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'broadcast'
+              || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
+            )
+          )
+        );
 
         // Users never post to broadcast; admins post via Cloud Functions (Admin SDK).
         // Support ticket owner replies may include kind: 'user' only (never forge support/system).
         allow create: if isAuthed()
           && !isPlatformBroadcastChat(chatId)
           && exists(/databases/$(database)/documents/chats/$(chatId))
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.type != 'broadcast'
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string

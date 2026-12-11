@@ -3,7 +3,6 @@ import {
   collection,
   doc,
   getDoc,
-  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -40,6 +39,8 @@ export type ChatSummary = {
   treeOwnerUid: string | null
   /** Ticket requester for support chats */
   requesterUid: string | null
+  /** Invitation token when the peer has not joined DengiTree yet. */
+  pendingInviteToken: string | null
   participantIds: string[]
   participantNames: Record<string, string>
   lastMessage: string
@@ -83,15 +84,55 @@ export function directChatId(uidA: string, uidB: string) {
   return [uidA.trim(), uidB.trim()].filter(Boolean).sort().join('_')
 }
 
+/** Peer key for relatives who have not joined DengiTree yet (invitation token). */
+export const PENDING_PEER_PREFIX = 'inv_'
+/** Older pending-peer prefix (colon broke some clients / rules edge cases). */
+export const LEGACY_PENDING_PEER_PREFIX = 'invite:'
+
+export function pendingPeerId(inviteToken: string) {
+  const token = inviteToken.trim()
+  if (!token) return ''
+  if (token.startsWith(PENDING_PEER_PREFIX) || token.startsWith(LEGACY_PENDING_PEER_PREFIX)) {
+    return token.startsWith(LEGACY_PENDING_PEER_PREFIX)
+      ? `${PENDING_PEER_PREFIX}${token.slice(LEGACY_PENDING_PEER_PREFIX.length)}`
+      : token
+  }
+  return `${PENDING_PEER_PREFIX}${token}`
+}
+
+export function isPendingPeerId(peerId: string | null | undefined) {
+  const id = String(peerId ?? '')
+  return id.startsWith(PENDING_PEER_PREFIX) || id.startsWith(LEGACY_PENDING_PEER_PREFIX)
+}
+
+export function inviteTokenFromPeerId(peerId: string) {
+  if (peerId.startsWith(PENDING_PEER_PREFIX)) return peerId.slice(PENDING_PEER_PREFIX.length).trim()
+  if (peerId.startsWith(LEGACY_PENDING_PEER_PREFIX)) {
+    return peerId.slice(LEGACY_PENDING_PEER_PREFIX.length).trim()
+  }
+  return ''
+}
+
 export function isFamilyChat(chat: Pick<ChatSummary, 'type' | 'id'>) {
   return chat.type === 'family' || chat.id.startsWith('family_')
 }
 
-export function isBroadcastChat(chat: Pick<ChatSummary, 'type' | 'id'> | string) {
+export function isBroadcastChat(
+  chat: Pick<ChatSummary, 'type' | 'id' | 'title'> | string,
+) {
   if (typeof chat === 'string') {
-    return chat === PLATFORM_BROADCAST_CHAT_ID || chat.startsWith('platform_broadcast')
+    const id = chat.trim()
+    return id === PLATFORM_BROADCAST_CHAT_ID || id.startsWith('platform_broadcast')
   }
-  return chat.type === 'broadcast' || chat.id === PLATFORM_BROADCAST_CHAT_ID
+  const id = String(chat.id ?? '').trim()
+  return (
+    chat.type === 'broadcast' ||
+    id === PLATFORM_BROADCAST_CHAT_ID ||
+    id.startsWith('platform_broadcast') ||
+    String(chat.title ?? '')
+      .trim()
+      .toLowerCase() === 'dengitree announcements'
+  )
 }
 
 export function isSupportChat(chat: Pick<ChatSummary, 'type' | 'id'> | string) {
@@ -163,14 +204,44 @@ export async function getOrCreateDirectChat(options: {
   peerUid: string
   myName: string
   peerName: string
+  /** When set, prefer/reuse the pending invite chat if the peer has not joined yet. */
+  inviteToken?: string | null
 }) {
   const myUid = options.myUid.trim()
   const peerUid = options.peerUid.trim()
+  const inviteToken = options.inviteToken?.trim() || inviteTokenFromPeerId(peerUid) || ''
+  const peerIsPending = isPendingPeerId(peerUid) || Boolean(inviteToken && peerUid === pendingPeerId(inviteToken))
   if (!myUid || !peerUid) throw new Error('Both people are required to start a chat.')
   if (myUid === peerUid) throw new Error('You cannot start a chat with yourself.')
 
   await assertUserCanChat(myUid, 'you')
-  await assertUserCanChat(peerUid, 'them')
+  // Not-yet-joined relatives can still receive the first message.
+  if (!peerIsPending) {
+    await assertUserCanChat(peerUid, 'them')
+  }
+
+  // Prefer an existing pending chat for this invite before opening a uid-uid thread.
+  if (inviteToken && !peerIsPending) {
+    const pendingId = directChatId(myUid, pendingPeerId(inviteToken))
+    const pendingRef = doc(db, 'chats', pendingId)
+    const pendingSnap = await getDoc(pendingRef)
+    if (pendingSnap.exists()) {
+      await setDoc(
+        pendingRef,
+        {
+          participantIds: [myUid, peerUid].sort(),
+          participantNames: {
+            [myUid]: options.myName.trim() || 'You',
+            [peerUid]: options.peerName.trim() || 'Family member',
+          },
+          pendingInviteToken: inviteToken,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      )
+      return pendingId
+    }
+  }
 
   const chatId = directChatId(myUid, peerUid)
   const ref = doc(db, 'chats', chatId)
@@ -186,6 +257,7 @@ export async function getOrCreateDirectChat(options: {
         [myUid]: myName,
         [peerUid]: peerName,
       },
+      pendingInviteToken: peerIsPending ? inviteToken || inviteTokenFromPeerId(peerUid) || null : null,
       lastMessage: '',
       lastMessageAt: serverTimestamp(),
       createdAt: serverTimestamp(),
@@ -219,6 +291,42 @@ export async function ensureMyFamilyGroupChat() {
   return result.data
 }
 
+const sendDirectChatMessageFn = httpsCallable<
+  {
+    text: string
+    peerUid?: string
+    peerName?: string
+    myName?: string
+    inviteToken?: string | null
+  },
+  { ok: boolean; chatId: string; messageId: string; pending?: boolean }
+>(functions, 'sendDirectChatMessage')
+
+/** Reliable path for 1:1 DMs (including not-yet-joined relatives). */
+export async function sendDirectChatMessage(options: {
+  text: string
+  peerUid: string
+  peerName: string
+  myName: string
+  inviteToken?: string | null
+}) {
+  try {
+    const result = await sendDirectChatMessageFn({
+      text: options.text,
+      peerUid: options.peerUid,
+      peerName: options.peerName,
+      myName: options.myName,
+      inviteToken: options.inviteToken ?? null,
+    })
+    return result.data
+  } catch (err) {
+    if (err instanceof Error && err.message) {
+      throw new Error(err.message.replace(/^Firebase:\s*/i, '').replace(/\s*\([^)]*\)\s*$/, ''))
+    }
+    throw new Error('Could not send message.')
+  }
+}
+
 export async function sendChatMessage(chatId: string, senderId: string, text: string) {
   const trimmed = text.trim()
   if (!trimmed) throw new Error('Type a message first.')
@@ -240,36 +348,36 @@ export async function sendChatMessage(chatId: string, senderId: string, text: st
   if (type === 'broadcast') {
     throw new Error('Only DengiTree admins can post announcements.')
   }
-  if (type !== 'support') {
-    await assertUserCanChat(senderId, 'you')
-  }
+
   const participantIds = Array.isArray(data.participantIds)
     ? data.participantIds.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()))
     : []
+  const peerUid = participantIds.find((id) => id !== senderId) || ''
+  const pendingToken =
+    (typeof data.pendingInviteToken === 'string' && data.pendingInviteToken.trim()) ||
+    inviteTokenFromPeerId(peerUid) ||
+    ''
+
+  // Direct chats (including pending invites) go through the callable so create/send
+  // is not blocked by client Firestore rules edge cases.
+  if (type === 'direct') {
+    const names = asStringMap(data.participantNames)
+    await sendDirectChatMessage({
+      text: trimmed,
+      peerUid: peerUid || pendingPeerId(pendingToken),
+      peerName: (peerUid && names[peerUid]) || 'Family member',
+      myName: names[senderId] || 'You',
+      inviteToken: pendingToken || null,
+    })
+    return
+  }
+
+  if (type !== 'support') {
+    await assertUserCanChat(senderId, 'you')
+  }
 
   if (!participantIds.includes(senderId)) {
     throw new Error('You do not have access to this chat.')
-  }
-
-  // Direct chats: both people must have Chat Status on to send or receive.
-  if (type === 'direct') {
-    const peerUid = participantIds.find((id) => id !== senderId)
-    if (peerUid) await assertUserCanChat(peerUid, 'them')
-
-    const existing = await getDocs(
-      query(collection(db, 'chats', chatId, 'messages'), orderBy('createdAt', 'asc')),
-    )
-    const prior = existing.docs.map((d) => {
-      const row = d.data() as Record<string, unknown>
-      return { senderId: typeof row.senderId === 'string' ? row.senderId : '' }
-    })
-    if (isAwaitingPeerFirstReply(prior, senderId)) {
-      const names = asStringMap(data.participantNames)
-      const peerName = (peerUid && names[peerUid]) || 'them'
-      throw new Error(
-        `Waiting for a response. ${awaitingFirstReplyMessage(peerName)}`,
-      )
-    }
   }
 
   const messagePayload: Record<string, unknown> = {
@@ -324,6 +432,10 @@ function mapChatDoc(id: string, data: Record<string, unknown>): ChatSummary {
         : typeof data.createdBy === 'string' && data.createdBy.trim()
           ? data.createdBy.trim()
           : null,
+    pendingInviteToken:
+      typeof data.pendingInviteToken === 'string' && data.pendingInviteToken.trim()
+        ? data.pendingInviteToken.trim()
+        : null,
     participantIds,
     participantNames: asStringMap(data.participantNames),
     lastMessage: typeof data.lastMessage === 'string' ? data.lastMessage : '',

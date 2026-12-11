@@ -1178,6 +1178,20 @@ export const claimPendingInvitationsForEmail = onCall(async (request) => {
     console.error('ensureFamilyGroupChatForJoinedUser after claim failed', err)
   }
 
+  if (count > 0) {
+    try {
+      const { attachPendingDirectChatsOnJoin } = await import('./pendingDirectChats')
+      for (const docSnap of pending) {
+        await attachPendingDirectChatsOnJoin({
+          inviteToken: docSnap.id,
+          joinedUid,
+        })
+      }
+    } catch (err) {
+      console.error('attachPendingDirectChatsOnJoin after claim failed', err)
+    }
+  }
+
   return { claimedCount: count }
 })
 
@@ -1270,6 +1284,8 @@ export {
   revokeAdminAccess,
   updateAdminPermissions,
 } from './adminAccounts'
+export { sendAdminBroadcast } from './adminBroadcast'
+export { sendDirectChatMessage } from './directChat'
 export {
   createSupportTicket,
   sendSupportAdminMessage,

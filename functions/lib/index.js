@@ -1,6 +1,39 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureMyFamilyGroupChat = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.queueTreeCleanupRequestWithoutPayment = exports.queueTreeBuildRequestWithoutPayment = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminRemoveFamilyMemberFromTree = exports.adminUpdateFamilyMemberForTree = exports.adminCreateFamilyMemberForTree = exports.updateSupportTicketStatus = exports.sendSupportAdminMessage = exports.createSupportTicket = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
+exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureMyFamilyGroupChat = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.queueTreeCleanupRequestWithoutPayment = exports.queueTreeBuildRequestWithoutPayment = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminRemoveFamilyMemberFromTree = exports.adminUpdateFamilyMemberForTree = exports.adminCreateFamilyMemberForTree = exports.updateSupportTicketStatus = exports.sendSupportAdminMessage = exports.createSupportTicket = exports.sendDirectChatMessage = exports.sendAdminBroadcast = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
 const crypto_1 = require("crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const app_1 = require("firebase-admin/app");
@@ -913,6 +946,20 @@ exports.claimPendingInvitationsForEmail = (0, https_1.onCall)(async (request) =>
     catch (err) {
         console.error('ensureFamilyGroupChatForJoinedUser after claim failed', err);
     }
+    if (count > 0) {
+        try {
+            const { attachPendingDirectChatsOnJoin } = await Promise.resolve().then(() => __importStar(require('./pendingDirectChats')));
+            for (const docSnap of pending) {
+                await attachPendingDirectChatsOnJoin({
+                    inviteToken: docSnap.id,
+                    joinedUid,
+                });
+            }
+        }
+        catch (err) {
+            console.error('attachPendingDirectChatsOnJoin after claim failed', err);
+        }
+    }
     return { claimedCount: count };
 });
 exports.updateFamilyMemberPrivacy = (0, https_1.onCall)(async (request) => {
@@ -987,6 +1034,10 @@ Object.defineProperty(exports, "createAdminAccount", { enumerable: true, get: fu
 Object.defineProperty(exports, "listAdminAccounts", { enumerable: true, get: function () { return adminAccounts_1.listAdminAccounts; } });
 Object.defineProperty(exports, "revokeAdminAccess", { enumerable: true, get: function () { return adminAccounts_1.revokeAdminAccess; } });
 Object.defineProperty(exports, "updateAdminPermissions", { enumerable: true, get: function () { return adminAccounts_1.updateAdminPermissions; } });
+var adminBroadcast_1 = require("./adminBroadcast");
+Object.defineProperty(exports, "sendAdminBroadcast", { enumerable: true, get: function () { return adminBroadcast_1.sendAdminBroadcast; } });
+var directChat_1 = require("./directChat");
+Object.defineProperty(exports, "sendDirectChatMessage", { enumerable: true, get: function () { return directChat_1.sendDirectChatMessage; } });
 var supportTickets_1 = require("./supportTickets");
 Object.defineProperty(exports, "createSupportTicket", { enumerable: true, get: function () { return supportTickets_1.createSupportTicket; } });
 Object.defineProperty(exports, "sendSupportAdminMessage", { enumerable: true, get: function () { return supportTickets_1.sendSupportAdminMessage; } });
