@@ -2,20 +2,33 @@
    Pedigree tree.
    Every person and every line is positioned from numbers computed in
    src/lib/pedigreeLayout.ts, so connectors always meet the avatars exactly.
-   The canvas is a fixed-size coordinate space that is scaled to fit.
+   The canvas is a fixed-size coordinate space that is scaled + panned in a
+   phone-friendly viewport (pinch / buttons / drag).
    ========================================================================== */
 
 .pedigree-tree {
   --ped-line: #3f5f2a;
+  position: relative;
   width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
+  height: 100%;
+  min-height: 280px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.pedigree-tree:active {
+  cursor: grabbing;
 }
 
 .ped-stage {
-  position: relative;
-  margin: 0 auto;
-  overflow: hidden;
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  will-change: transform;
 }
 
 .ped-canvas {
@@ -32,6 +45,97 @@
   stroke: var(--ped-link, #a9b4a1);
   stroke-width: var(--ped-link-w, 1.75px);
   fill: none;
+}
+
+.ped-zoom-controls {
+  position: absolute;
+  right: 0.65rem;
+  bottom: 0.65rem;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #d4dccf;
+  box-shadow: 0 6px 18px rgba(26, 31, 22, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.ped-zoom-btn,
+.ped-zoom-label {
+  border: none;
+  background: transparent;
+  color: var(--dash-ink, #1a1f16);
+  font: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 999px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.ped-zoom-btn {
+  font-size: 1.25rem;
+}
+
+.ped-zoom-btn:hover,
+.ped-zoom-label:hover {
+  background: #eef4ea;
+  color: var(--dash-brand, #34611d);
+}
+
+.ped-zoom-label {
+  min-width: 3rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--dash-muted, #5c6456);
+  letter-spacing: 0.02em;
+}
+
+.ped-zoom-hint {
+  display: none;
+  position: absolute;
+  left: 0.65rem;
+  bottom: 0.75rem;
+  z-index: 4;
+  margin: 0;
+  padding: 0.3rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #dce4d6;
+  color: var(--dash-muted, #5c6456);
+  font-size: 0.65rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .ped-zoom-hint {
+    display: none; /* controls are enough on phone; keep canvas clear */
+  }
+
+  .ped-zoom-controls {
+    right: 0.5rem;
+    bottom: 0.5rem;
+    padding: 0.2rem;
+  }
+
+  .ped-zoom-btn,
+  .ped-zoom-label {
+    min-width: 2.35rem;
+    height: 2.35rem;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ped-zoom-hint {
+    display: inline-flex;
+  }
 }
 
 /* ---------- nodes ---------- */
@@ -52,6 +156,8 @@
   align-items: center;
   text-decoration: none;
   color: inherit;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .pedigree-tree .tree-person-card {

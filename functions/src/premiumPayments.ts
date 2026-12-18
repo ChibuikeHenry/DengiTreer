@@ -1,4 +1,5 @@
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore'
+import { getAuth } from 'firebase-admin/auth'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { paystackSecretKey } from './secrets'
 
@@ -238,5 +239,54 @@ export const verifyPremiumPayment = onCall(paystackCallableOpts, async (request)
     ok: true,
     premiumExpiresAt: expiresIso,
     planId,
+  }
+})
+
+const PREMIUM_TRIAL_DAYS = 30
+/** Only brand-new accounts may start the free trial (guards against re-claiming). */
+const PREMIUM_TRIAL_MAX_ACCOUNT_AGE_MS = 3 * 24 * 60 * 60 * 1000
+
+/**
+ * Grants the 30-day free premium trial once per account, right after signup.
+ * Entitlement fields are Admin SDK–only (see firestore.rules), so this is a callable.
+ */
+export const startPremiumTrial = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Sign in to start your free trial.')
+  }
+
+  const uid = request.auth.uid
+  const authUser = await getAuth().getUser(uid)
+  const createdMs = new Date(authUser.metadata.creationTime).getTime()
+  const isNewAccount =
+    Number.isFinite(createdMs) && Date.now() - createdMs <= PREMIUM_TRIAL_MAX_ACCOUNT_AGE_MS
+
+  const userRef = db.collection('users').doc(uid)
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(userRef)
+    const data = snap.data()
+    const existingExpiry = readPremiumExpiry(data)
+    if (data?.premiumTrialStartedAt || existingExpiry || !isNewAccount) {
+      return { granted: false, premiumExpiresAt: existingExpiry }
+    }
+
+    const now = new Date()
+    const premiumExpiresAt = addAccessDays(now, PREMIUM_TRIAL_DAYS)
+    tx.set(
+      userRef,
+      {
+        premiumTrialStartedAt: Timestamp.fromDate(now),
+        premiumExpiresAt: Timestamp.fromDate(premiumExpiresAt),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    )
+    return { granted: true, premiumExpiresAt }
+  })
+
+  return {
+    ok: true,
+    granted: result.granted,
+    premiumExpiresAt: result.premiumExpiresAt ? result.premiumExpiresAt.toISOString() : null,
   }
 })

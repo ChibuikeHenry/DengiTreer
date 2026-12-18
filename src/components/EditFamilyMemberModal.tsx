@@ -53,6 +53,7 @@ export default function EditFamilyMemberModal({
   const [firstName, setFirstName] = useState('')
   const [middleName, setMiddleName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [title, setTitle] = useState('')
   const [email, setEmail] = useState('')
   const [gender, setGender] = useState('')
   const [dob, setDob] = useState('')
@@ -80,8 +81,9 @@ export default function EditFamilyMemberModal({
 
     const slot = member.parentSlot ?? 'father'
     setFirstName(member.firstName)
-    setMiddleName('')
+    setMiddleName(member.middleName?.trim() || '')
     setLastName(member.lastName)
+    setTitle(member.title?.trim() || '')
     setEmail(member.inviteeEmail ?? '')
     setGender(
       resolveTreeMemberGender({
@@ -169,6 +171,7 @@ export default function EditFamilyMemberModal({
         firstName: firstName.trim(),
         middleName: middleName.trim(),
         lastName: lastName.trim(),
+        title: title.trim() || null,
         inviteeEmail: email.trim() || null,
         photoURL,
         bio: bio.trim(),
@@ -245,6 +248,7 @@ export default function EditFamilyMemberModal({
           firstName={firstName}
           middleName={middleName}
           lastName={lastName}
+          title={title}
           gender={gender}
           onGender={setGender}
           dob={dob}
@@ -252,6 +256,7 @@ export default function EditFamilyMemberModal({
           onFirstName={setFirstName}
           onMiddleName={setMiddleName}
           onLastName={setLastName}
+          onTitle={setTitle}
           onDob={setDob}
           onStatus={setStatus}
           dateOfDeath={dod}

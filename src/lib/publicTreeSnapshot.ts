@@ -86,7 +86,9 @@ export function publicMembersToTreeMembers(members: PublicTreeMemberPayload[]): 
     return {
       id: m.id,
       firstName: m.firstName,
+      middleName: '',
       lastName: m.lastName,
+      title: null,
       displayName: m.displayName,
       role: m.role,
       photoURL: m.photoURL,

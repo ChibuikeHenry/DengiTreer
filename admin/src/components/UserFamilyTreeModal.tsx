@@ -248,6 +248,10 @@ export default function UserFamilyTreeModal({ userId, onClose }: UserFamilyTreeM
                     </div>
                   ) : null}
 
+                  {grandparents.length > 0 && parents.length > 0 ? (
+                    <TreeConnector label="Parents of parents → Parents" />
+                  ) : null}
+
                   {/* Parents Tier */}
                   {parents.length > 0 ? (
                     <div style={{ width: '100%', textAlign: 'center' }}>
@@ -262,21 +266,70 @@ export default function UserFamilyTreeModal({ userId, onClose }: UserFamilyTreeM
                     </div>
                   ) : null}
 
-                  {/* Self & Spouse & Siblings Tier */}
+                  {parents.length > 0 ? <TreeConnector label="Parents → Self" /> : null}
+
+                  {/* Center person with spouse / siblings / children clearly separated */}
                   <div style={{ width: '100%', textAlign: 'center' }}>
                     <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#68775f', fontWeight: 700 }}>
-                      Self, Spouse & Siblings Generation
+                      Center of this tree
                     </span>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-                      {selfMember ? <MemberCard member={selfMember} isSelf onNavigate={handleNavigateToUser} /> : null}
-                      {spouse.map((m) => (
-                        <MemberCard key={m.id} member={m} onNavigate={handleNavigateToUser} />
-                      ))}
-                      {siblings.map((m) => (
-                        <MemberCard key={m.id} member={m} onNavigate={handleNavigateToUser} />
-                      ))}
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'center',
+                        alignItems: 'flex-start',
+                        gap: '1.25rem',
+                        flexWrap: 'wrap',
+                        marginTop: '0.65rem',
+                      }}
+                    >
+                      {siblings.length > 0 ? (
+                        <div style={{ minWidth: '7rem' }}>
+                          <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#4f6544', marginBottom: '0.4rem' }}>
+                            Siblings
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'center' }}>
+                            {siblings.map((m) => (
+                              <MemberCard key={m.id} member={m} onNavigate={handleNavigateToUser} />
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <div style={{ minWidth: '7rem' }}>
+                        <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#1b330e', marginBottom: '0.4rem' }}>
+                          Self
+                        </div>
+                        {selfMember ? (
+                          <MemberCard member={selfMember} isSelf onNavigate={handleNavigateToUser} />
+                        ) : (
+                          <span style={{ color: '#68775f', fontSize: '0.85rem' }}>No self card</span>
+                        )}
+                        {spouse.length > 0 ? (
+                          <div style={{ marginTop: '0.75rem' }}>
+                            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#4f6544', marginBottom: '0.4rem' }}>
+                              Spouse
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'center' }}>
+                              {spouse.map((m) => (
+                                <MemberCard key={m.id} member={m} onNavigate={handleNavigateToUser} />
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <p style={{ margin: '0.55rem 0 0', fontSize: '0.75rem', color: '#8a9680' }}>
+                            No spouse on this tree yet
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    {(parents.length > 0 || children.length > 0 || grandparents.length > 0) && (
+                      <p style={{ margin: '0.85rem 0 0', fontSize: '0.78rem', color: '#5c6456' }}>
+                        ↑ Grandparents / parents above · Children below (arrows show generation links)
+                      </p>
+                    )}
                   </div>
+
+                  {children.length > 0 ? <TreeConnector label="Self → Children" /> : null}
 
                   {/* Children Tier */}
                   {children.length > 0 ? (
@@ -458,6 +511,37 @@ export default function UserFamilyTreeModal({ userId, onClose }: UserFamilyTreeM
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+function TreeConnector({ label }: { label: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: '0.2rem',
+        color: '#4f6544',
+        width: '100%',
+      }}
+    >
+      <div
+        style={{
+          width: 2,
+          height: 18,
+          background: 'linear-gradient(180deg, #7e9c6b 0%, #34611d 100%)',
+          borderRadius: 2,
+        }}
+      />
+      <svg width="18" height="12" viewBox="0 0 18 12" fill="none">
+        <path d="M9 12L1 0h16L9 12z" fill="#34611d" />
+      </svg>
+      <span style={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+        {label}
+      </span>
     </div>
   )
 }

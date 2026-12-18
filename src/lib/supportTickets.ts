@@ -28,6 +28,8 @@ export type SupportTicket = {
   displayName: string
   subject: string
   category: SupportCategory
+  /** Human-readable ticket id, e.g. DT-20261211-AB12CD */
+  refNumber: string | null
   status: SupportTicketStatus
   chatId: string
   assignedAdminUid: string | null
@@ -71,6 +73,7 @@ function mapTicket(id: string, data: Record<string, unknown>): SupportTicket {
     displayName: typeof data.displayName === 'string' ? data.displayName : 'Member',
     subject: typeof data.subject === 'string' ? data.subject : 'Support request',
     category,
+    refNumber: typeof data.refNumber === 'string' && data.refNumber.trim() ? data.refNumber.trim() : null,
     status,
     chatId:
       typeof data.chatId === 'string' && data.chatId.trim()
@@ -99,7 +102,7 @@ export function supportCategoryLabel(category: SupportCategory) {
 
 const createSupportTicketFn = httpsCallable<
   { subject: string; category: SupportCategory; message: string },
-  { ok: boolean; ticketId: string; chatId: string }
+  { ok: boolean; ticketId: string; chatId: string; refNumber?: string }
 >(functions, 'createSupportTicket')
 
 export async function createSupportTicket(input: {

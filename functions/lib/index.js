@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureMyFamilyGroupChat = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.queueTreeCleanupRequestWithoutPayment = exports.queueTreeBuildRequestWithoutPayment = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminRemoveFamilyMemberFromTree = exports.adminUpdateFamilyMemberForTree = exports.adminCreateFamilyMemberForTree = exports.updateSupportTicketStatus = exports.sendSupportAdminMessage = exports.createSupportTicket = exports.sendDirectChatMessage = exports.sendAdminBroadcast = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
+exports.unmergeFamilyTrees = exports.syncTreeMergeOffers = exports.getTreeMergeRequest = exports.getMergeRequesterFamily = exports.declineTreeMerge = exports.checkInviteeEmailForMerge = exports.acceptTreeMerge = exports.ensureMyFamilyGroupChat = exports.ensureTreeShareLink = exports.disableTreeShareLink = exports.queueTreeCleanupRequestWithoutPayment = exports.queueTreeBuildRequestWithoutPayment = exports.verifyTreeBuildPayment = exports.initializeTreeBuildPayment = exports.startPremiumTrial = exports.verifyPremiumPayment = exports.initializePremiumPayment = exports.untagSelfFromFamilyLibraryPhoto = exports.adminRemoveFamilyMemberFromTree = exports.adminUpdateFamilyMemberForTree = exports.adminCreateFamilyMemberForTree = exports.reviewConcessionRequest = exports.updateSupportTicketStatus = exports.sendSupportAdminMessage = exports.createSupportTicket = exports.sendDirectChatMessage = exports.deleteAdminBroadcast = exports.updateAdminBroadcast = exports.sendAdminBroadcast = exports.updateAdminPermissions = exports.revokeAdminAccess = exports.listAdminAccounts = exports.createAdminAccount = exports.submitTreeMergeRequest = exports.updateFamilyMemberPrivacy = exports.claimPendingInvitationsForEmail = exports.removeFamilyMemberFromTree = exports.updatePendingFamilyMemberProfile = exports.acceptInvitation = exports.getInvitationByToken = exports.sendShareInviteEmail = exports.createShareInvite = exports.createFamilyMemberInvite = void 0;
 const crypto_1 = require("crypto");
 const firestore_1 = require("firebase-admin/firestore");
 const app_1 = require("firebase-admin/app");
@@ -581,6 +581,7 @@ exports.updatePendingFamilyMemberProfile = (0, https_1.onCall)(async (request) =
     const firstName = String(data.firstName ?? '').trim();
     const lastName = String(data.lastName ?? '').trim();
     const middleName = String(data.middleName ?? '').trim();
+    const title = data.title === undefined ? undefined : String(data.title ?? '').trim() || null;
     if (!firstName || !lastName) {
         throw new https_1.HttpsError('invalid-argument', 'First and last name are required.');
     }
@@ -630,6 +631,9 @@ exports.updatePendingFamilyMemberProfile = (0, https_1.onCall)(async (request) =
             memberStatus,
             updatedAt: firestore_1.FieldValue.serverTimestamp(),
         };
+        if (title !== undefined) {
+            invitationUpdate.title = title;
+        }
         const previousEmail = normalizeInviteeEmail(doc.inviteeEmail);
         let newEmail = previousEmail;
         let emailJustAddedOrChanged = false;
@@ -1036,12 +1040,16 @@ Object.defineProperty(exports, "revokeAdminAccess", { enumerable: true, get: fun
 Object.defineProperty(exports, "updateAdminPermissions", { enumerable: true, get: function () { return adminAccounts_1.updateAdminPermissions; } });
 var adminBroadcast_1 = require("./adminBroadcast");
 Object.defineProperty(exports, "sendAdminBroadcast", { enumerable: true, get: function () { return adminBroadcast_1.sendAdminBroadcast; } });
+Object.defineProperty(exports, "updateAdminBroadcast", { enumerable: true, get: function () { return adminBroadcast_1.updateAdminBroadcast; } });
+Object.defineProperty(exports, "deleteAdminBroadcast", { enumerable: true, get: function () { return adminBroadcast_1.deleteAdminBroadcast; } });
 var directChat_1 = require("./directChat");
 Object.defineProperty(exports, "sendDirectChatMessage", { enumerable: true, get: function () { return directChat_1.sendDirectChatMessage; } });
 var supportTickets_1 = require("./supportTickets");
 Object.defineProperty(exports, "createSupportTicket", { enumerable: true, get: function () { return supportTickets_1.createSupportTicket; } });
 Object.defineProperty(exports, "sendSupportAdminMessage", { enumerable: true, get: function () { return supportTickets_1.sendSupportAdminMessage; } });
 Object.defineProperty(exports, "updateSupportTicketStatus", { enumerable: true, get: function () { return supportTickets_1.updateSupportTicketStatus; } });
+var concessions_1 = require("./concessions");
+Object.defineProperty(exports, "reviewConcessionRequest", { enumerable: true, get: function () { return concessions_1.reviewConcessionRequest; } });
 var adminTreeBuild_1 = require("./adminTreeBuild");
 Object.defineProperty(exports, "adminCreateFamilyMemberForTree", { enumerable: true, get: function () { return adminTreeBuild_1.adminCreateFamilyMemberForTree; } });
 Object.defineProperty(exports, "adminUpdateFamilyMemberForTree", { enumerable: true, get: function () { return adminTreeBuild_1.adminUpdateFamilyMemberForTree; } });
@@ -1051,6 +1059,7 @@ Object.defineProperty(exports, "untagSelfFromFamilyLibraryPhoto", { enumerable: 
 var premiumPayments_1 = require("./premiumPayments");
 Object.defineProperty(exports, "initializePremiumPayment", { enumerable: true, get: function () { return premiumPayments_1.initializePremiumPayment; } });
 Object.defineProperty(exports, "verifyPremiumPayment", { enumerable: true, get: function () { return premiumPayments_1.verifyPremiumPayment; } });
+Object.defineProperty(exports, "startPremiumTrial", { enumerable: true, get: function () { return premiumPayments_1.startPremiumTrial; } });
 var treeBuildService_1 = require("./treeBuildService");
 Object.defineProperty(exports, "initializeTreeBuildPayment", { enumerable: true, get: function () { return treeBuildService_1.initializeTreeBuildPayment; } });
 Object.defineProperty(exports, "verifyTreeBuildPayment", { enumerable: true, get: function () { return treeBuildService_1.verifyTreeBuildPayment; } });

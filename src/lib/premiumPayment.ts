@@ -21,3 +21,14 @@ export async function verifyPremiumPayment(reference: string) {
   const result = await verifyPremiumPaymentFn({ reference })
   return result.data
 }
+
+const startPremiumTrialFn = httpsCallable<
+  Record<string, never>,
+  { ok: boolean; granted: boolean; premiumExpiresAt: string | null }
+>(functions, 'startPremiumTrial')
+
+/** Starts the one-time 30-day free trial for a brand-new account (server-enforced). */
+export async function startPremiumTrial() {
+  const result = await startPremiumTrialFn({})
+  return result.data
+}

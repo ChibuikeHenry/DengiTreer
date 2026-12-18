@@ -10,10 +10,44 @@ A living, collaborative and verified family network. Discover your connections. 
 
 ## Develop
 
+Core UI is **React + Vite** (`src/main.tsx`). For a **Flutter mobile shell** (phone app feel), use `mobile/lib/main.dart`.
+
+### Web (browser)
+
 ```bash
 npm install
 npm run dev
 ```
+
+### Flutter mobile shell (recommended local “app” feel)
+
+Terminal 1 — start the web UI:
+
+```bash
+npm run dev
+```
+
+Terminal 2 — run Flutter:
+
+```bash
+cd mobile
+flutter run
+```
+
+Or use the IDE **main** run configuration (points at `mobile/lib/main.dart`).
+
+- Debug loads `http://10.0.2.2:5173` (Android emulator) / `http://127.0.0.1:5173` (iOS simulator)
+- Release loads the hosted app (`https://dengitree.web.app`)
+- If Vite is not running, the app offers **Open hosted app instead**
+
+### Capacitor Android (native package without Flutter)
+
+```bash
+npm run android:apk          # build web + sync + assemble debug APK
+npm run android:open         # open android/ in Android Studio
+```
+
+Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`
 
 ## Build
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, NavLink } from 'react-router-dom'
+import BrandMark from './BrandMark'
 
 const navItems = [
   { label: 'Features', to: '/#features' },
@@ -13,8 +14,11 @@ const navItems = [
 export function MarketingLogo() {
   return (
     <Link className="mkt-logo" to="/">
-      <span className="mkt-logo-name">DengiTree</span>
-      <span className="mkt-logo-tag">Your Family. Your Story. Connected.</span>
+      <BrandMark className="mkt-logo-mark" />
+      <span className="mkt-logo-text">
+        <span className="mkt-logo-name">DengiTree</span>
+        <span className="mkt-logo-tag">Your Family. Your Story. Connected.</span>
+      </span>
     </Link>
   )
 }

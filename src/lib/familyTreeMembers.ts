@@ -20,13 +20,17 @@ import {
   canInviterRemoveFromTree,
   isProfileClaimed,
 } from './profileClaim'
+import { synthesizeGrandparentsFromParentSubtrees } from './memberSubtree'
 import { fetchUserProfile } from './userProfile'
 import { setSelfOnTree } from './treeStorage'
 
 export type TreeMember = {
   id: string
   firstName: string
+  middleName: string
   lastName: string
+  /** Optional honorific (Mr, Mrs, Pastor, …). */
+  title: string | null
   displayName: string
   role: InviteRole
   photoURL: string | null
@@ -117,21 +121,26 @@ export function mapInvitationToTreeMember(record: InvitationRecord): TreeMember 
     record.inviteeFirstName?.trim() ||
     record.inviteeName?.trim().split(/\s+/)[0] ||
     ''
+  const middleName = record.inviteeMiddleName?.trim() || ''
   const lastName =
     record.inviteeLastName?.trim() ||
     record.inviteeName?.trim().split(/\s+/).slice(-1)[0] ||
     ''
-  const displayName =
+  const title = record.title?.trim() || null
+  const baseName =
     record.inviteeName?.trim() ||
-    [firstName, lastName].filter(Boolean).join(' ') ||
+    [firstName, middleName, lastName].filter(Boolean).join(' ') ||
     'Family member'
+  const displayName = title ? `${title} ${baseName}` : baseName
 
   const claimed = isProfileClaimed(record)
 
   return {
     id: record.id,
     firstName,
+    middleName,
     lastName,
+    title,
     displayName,
     role: record.role,
     photoURL: record.photoURL,
@@ -198,16 +207,20 @@ async function enrichClaimedMember(member: TreeMember): Promise<TreeMember> {
     const profile = await fetchUserProfile(member.joinedUid)
     if (!profile) return member
 
-    const displayName =
+    const title = profile.title?.trim() || member.title
+    const baseName =
       [profile.firstName, profile.middleName, profile.lastName]
         .map((part) => part.trim())
         .filter(Boolean)
-        .join(' ') || member.displayName
+        .join(' ') || member.displayName.replace(/^(Mr|Mrs|Miss|Ms|Dr|Alhaji|Alhaja|Hajiya|Pastor|Doctor|Apostle|Malam|Deacon|Deaconess)\s+/i, '')
+    const displayName = title ? `${title} ${baseName}` : baseName
 
     return {
       ...member,
       firstName: profile.firstName || member.firstName,
+      middleName: profile.middleName || member.middleName,
       lastName: profile.lastName || member.lastName,
+      title,
       displayName,
       photoURL: profile.photoURL ?? member.photoURL,
       bio: profile.bio?.trim() || member.bio,
@@ -371,7 +384,33 @@ export function subscribeTreeMembers(
     })
 
     onChange(allMembers)
-    void enrichClaimedMembers(allMembers).then(onChange).catch(() => onChange(allMembers))
+
+    const treeHostUid = subscribedInviterUid || uid
+    const parents = allMembers.filter((m) => m.role === 'parent')
+    void (async () => {
+      let next = allMembers
+      try {
+        if (parents.length > 0) {
+          const idSet = new Set(allMembers.map((m) => m.id))
+          const grandparents = await synthesizeGrandparentsFromParentSubtrees(
+            treeHostUid,
+            parents,
+            idSet,
+          )
+          if (grandparents.length > 0) {
+            next = [...allMembers, ...grandparents]
+            onChange(next)
+          }
+        }
+      } catch {
+        /* keep ego members even if sub-tree reads fail */
+      }
+      try {
+        onChange(await enrichClaimedMembers(next))
+      } catch {
+        onChange(next)
+      }
+    })()
   }
 
   unsub1 = subscribeSentInvitations(
@@ -413,8 +452,12 @@ export function subscribeTreeMembers(
         inviterMember = {
           id: `inviter-${invitedByUid}`,
           firstName: inviterProfile.firstName || '',
+          middleName: inviterProfile.middleName || '',
           lastName: inviterProfile.lastName || '',
-          displayName: inviterName,
+          title: inviterProfile.title?.trim() || null,
+          displayName: inviterProfile.title?.trim()
+            ? `${inviterProfile.title.trim()} ${inviterName}`
+            : inviterName,
           role: reciprocalRole,
           photoURL: inviterProfile.photoURL ?? null,
           memberStatus: 'living',

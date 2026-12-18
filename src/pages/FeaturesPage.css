@@ -24,10 +24,25 @@
 
 .mkt-logo {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.65rem;
   text-decoration: none;
   flex-shrink: 0;
+}
+
+.mkt-logo-mark {
+  width: 2.15rem;
+  height: 2.15rem;
+  flex-shrink: 0;
+  border-radius: 0.55rem;
+}
+
+.mkt-logo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
 }
 
 .mkt-logo-name {

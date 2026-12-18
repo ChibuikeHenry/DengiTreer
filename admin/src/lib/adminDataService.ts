@@ -594,6 +594,9 @@ export type RealConcessionRequest = {
   uid: string | null
   submitted: string
   createdAtMs: number
+  concessionDays: number | null
+  concessionDurationId: string | null
+  concessionDurationLabel: string | null
 }
 
 function parseConcessionStatus(value: unknown): ConcessionRequestStatus {
@@ -611,10 +614,22 @@ export function useRealConcessionRequests() {
     const unsubscribe = onSnapshot(
       collection(db, 'concessionRequests'),
       (snapshot) => {
+        const durationLabels: Record<string, string> = {
+          '1day': '1 day',
+          '7days': '7 days',
+          '1month': '1 month',
+          '3months': '3 months',
+          '6months': '6 months',
+          '1year': '1 year',
+        }
         const list: RealConcessionRequest[] = snapshot.docs
           .map((docSnap) => {
             const data = docSnap.data()
             const ts = data.createdAt
+            const durationId = data.concessionDurationId
+              ? String(data.concessionDurationId)
+              : null
+            const daysRaw = Number(data.concessionDays)
             return {
               id: docSnap.id,
               email: String(data.email ?? ''),
@@ -626,6 +641,11 @@ export function useRealConcessionRequests() {
               uid: data.uid ? String(data.uid) : null,
               submitted: formatDate(ts),
               createdAtMs: ts?.toMillis ? ts.toMillis() : 0,
+              concessionDays: Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : null,
+              concessionDurationId: durationId,
+              concessionDurationLabel: durationId
+                ? durationLabels[durationId] ?? durationId
+                : null,
             }
           })
           .sort((a, b) => b.createdAtMs - a.createdAtMs)
@@ -658,6 +678,7 @@ export async function updateConcessionRequestStatus(
 /** Create new user directly in Firestore */
 export async function createRealUser(payload: {
   firstName: string
+  middleName?: string
   lastName: string
   email: string
   gender?: string
@@ -667,10 +688,17 @@ export async function createRealUser(payload: {
   notes?: string
   relationship?: string
 }) {
+  const middleName = payload.middleName?.trim() || ''
+  const displayName = [payload.firstName, middleName, payload.lastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ')
+
   const docRef = await addDoc(collection(db, 'users'), {
     firstName: payload.firstName,
+    middleName: middleName || null,
     lastName: payload.lastName,
-    displayName: `${payload.firstName} ${payload.lastName}`.trim(),
+    displayName,
     email: payload.email,
     gender: payload.gender || null,
     dateOfBirth: payload.dateOfBirth || null,
@@ -686,7 +714,10 @@ export async function createRealUser(payload: {
   if (payload.email) {
     await addDoc(collection(db, 'invitations'), {
       inviteeEmail: payload.email.toLowerCase(),
-      inviteeName: `${payload.firstName} ${payload.lastName}`.trim(),
+      inviteeName: displayName,
+      inviteeFirstName: payload.firstName,
+      inviteeMiddleName: middleName || null,
+      inviteeLastName: payload.lastName,
       inviterName: 'Admin',
       role: payload.relationship || 'member',
       status: 'pending',

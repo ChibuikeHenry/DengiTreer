@@ -26,6 +26,7 @@ import {
 } from '../lib/memberPrivacy'
 import {
   fetchUserProfile,
+  hasActivePremium,
   hasSavedProfileName,
   profileFullName,
   resolveUserProfileForForm,
@@ -94,7 +95,8 @@ function StarterDiagram({
       className={`ft-canvas ft-canvas-starter${fullTreeView ? ' ft-canvas-immersive' : ''}`}
     >
       <PedigreeTreeDiagram
-        maxScale={fullTreeView ? 1.4 : 1}
+        maxScale={fullTreeView ? 2.2 : 1.6}
+        showZoomControls
         handleRef={treeRef}
         members={members}
         openModal={openModal}
@@ -182,6 +184,18 @@ export default function FamilyTreePage() {
     return () => setTreeImmersive(false)
   }, [fullTreeView, setTreeImmersive])
 
+  // Phones: open the map-style full view so the tree is usable (zoom/pan + less chrome).
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 900px)')
+    const sync = () => {
+      if (mq.matches && view === 'tree') setFullTreeView(true)
+    }
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [view])
+
   useEffect(() => {
     if (!fullTreeView) return
     function onKey(event: KeyboardEvent) {
@@ -241,6 +255,11 @@ export default function FamilyTreePage() {
     ;(async () => {
       const viewerProfile = await resolveUserProfileForForm(user)
       if (cancelled) return
+      // Exploring someone else's tree is a Premium feature (own tree is always allowed).
+      if (exploreRootUid && exploreRootUid !== user.uid && !hasActivePremium(viewerProfile)) {
+        navigate('/home/premium', { replace: true })
+        return
+      }
       const viewerDisplayName =
         profileFullName(viewerProfile) || user.displayName?.trim() || ''
       setViewerName(viewerDisplayName)
@@ -482,10 +501,19 @@ export default function FamilyTreePage() {
       <div className="ft-main">
         {fullTreeView ? (
           <header className="ft-head ft-immersive-bar">
-            <button type="button" className="ft-immersive-exit" onClick={() => setFullTreeView(false)}>
-              ← Exit full view
+            <button
+              type="button"
+              className="ft-immersive-exit"
+              onClick={() => {
+                setFullTreeView(false)
+                setView('list')
+              }}
+            >
+              ← List
             </button>
-            <strong className="ft-immersive-title">Family Tree</strong>
+            <strong className="ft-immersive-title">
+              {isExploreView ? `${centerName}'s tree` : 'Family Tree'}
+            </strong>
             <div className="ft-gender-legend ft-gender-legend-inline" aria-label="Gender legend">
               <span className="ft-gender-legend-item">
                 <span className="ft-gender-dot ft-gender-dot-male" aria-hidden="true" />
@@ -508,7 +536,7 @@ export default function FamilyTreePage() {
           </Link>
           <div className="ft-head-text">
             <h1>{isExploreView ? `${centerName}'s tree` : 'Family Tree'}</h1>
-            <p>
+            <p className="ft-head-lede">
               {isExploreView
                 ? 'Exploring their branch — click anyone connected to keep exploring.'
                 : 'Your family legacy, beautifully connected.'}

@@ -284,9 +284,7 @@ export default function PricingPage({ embedded = false }: PricingPageProps) {
                           <strong>{formatNaira(plan.amountNaira)}</strong>
                           <span>{plan.pickerLabel}</span>
                           {isPopular ? (
-                            <span className="pill-badge badge-popular billing-popular-pill">
-                              Most Popular
-                            </span>
+                            <span className="billing-popular-pill">Most Popular</span>
                           ) : null}
                         </label>
                       )

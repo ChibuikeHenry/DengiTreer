@@ -15,6 +15,7 @@ export default function AddUserPage() {
   const navigate = useNavigate()
 
   const [firstName, setFirstName] = useState('')
+  const [middleName, setMiddleName] = useState('')
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [gender, setGender] = useState('')
@@ -40,6 +41,7 @@ export default function AddUserPage() {
     try {
       await createRealUser({
         firstName,
+        middleName,
         lastName,
         email,
         gender,
@@ -85,15 +87,14 @@ export default function AddUserPage() {
               />
             </div>
             <div className="dt-field">
-              <label htmlFor="add-dob">Date of Birth (Optional)</label>
-              <div className="dt-input-icon-wrap">
-                <input
-                  id="add-dob"
-                  type="date"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                />
-              </div>
+              <label htmlFor="add-middle-name">Middle Name</label>
+              <input
+                id="add-middle-name"
+                type="text"
+                placeholder="Enter middle name"
+                value={middleName}
+                onChange={(e) => setMiddleName(e.target.value)}
+              />
             </div>
             <div className="dt-field">
               <label htmlFor="add-last-name">Last Name *</label>
@@ -105,6 +106,17 @@ export default function AddUserPage() {
                 onChange={(e) => setLastName(e.target.value)}
                 required
               />
+            </div>
+            <div className="dt-field">
+              <label htmlFor="add-dob">Date of Birth (Optional)</label>
+              <div className="dt-input-icon-wrap">
+                <input
+                  id="add-dob"
+                  type="date"
+                  value={dob}
+                  onChange={(e) => setDob(e.target.value)}
+                />
+              </div>
             </div>
             <div className="dt-field">
               <label htmlFor="add-gender">Gender</label>

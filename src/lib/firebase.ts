@@ -1,5 +1,12 @@
-import { initializeApp } from 'firebase/app'
-import { getAuth, GoogleAuthProvider } from 'firebase/auth'
+import { Capacitor } from '@capacitor/core'
+import { initializeApp, getApp, getApps } from 'firebase/app'
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  GoogleAuthProvider,
+  type Auth,
+} from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 import { getFunctions } from 'firebase/functions'
 import { getStorage } from 'firebase/storage'
@@ -14,8 +21,25 @@ const firebaseConfig = {
   measurementId: 'G-8J340ZNKN1',
 }
 
-export const app = initializeApp(firebaseConfig)
-export const auth = getAuth(app)
+export const app = getApps().length ? getApp() : initializeApp(firebaseConfig)
+
+/**
+ * Capacitor WebViews need indexedDB persistence; getAuth()'s default can
+ * break session restore and some Auth calls inside the native shell.
+ */
+function createAuth(): Auth {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      return initializeAuth(app, { persistence: indexedDBLocalPersistence })
+    } catch {
+      // Already initialized (e.g. HMR) — reuse.
+      return getAuth(app)
+    }
+  }
+  return getAuth(app)
+}
+
+export const auth = createAuth()
 export const db = getFirestore(app)
 export const storage = getStorage(app)
 export const functions = getFunctions(app, 'us-central1')

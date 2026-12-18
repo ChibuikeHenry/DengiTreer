@@ -72,7 +72,10 @@ export type InvitationRecord = {
   inviterEmail: string | null
   inviteeName: string | null
   inviteeFirstName: string | null
+  inviteeMiddleName: string | null
   inviteeLastName: string | null
+  /** Honorific / Nigerian title (Mr, Mrs, Pastor, …). Optional. */
+  title: string | null
   inviteeEmail: string | null
   role: InviteRole
   status: 'pending' | 'joined' | 'declined'
@@ -152,6 +155,7 @@ const updatePendingFamilyMemberProfileFn = httpsCallable<
     firstName: string
     middleName?: string
     lastName: string
+    title?: string | null
     photoURL?: string | null
     bio?: string
     dateOfBirth?: string | null
@@ -268,6 +272,7 @@ export async function updatePendingFamilyMemberProfile(input: {
   firstName: string
   middleName?: string
   lastName: string
+  title?: string | null
   photoURL?: string | null
   bio?: string
   dateOfBirth?: string | null
@@ -318,7 +323,13 @@ function mapInvitationDoc(docSnap: { id: string; data: () => Record<string, unkn
     inviterEmail: (data.inviterEmail as string | null) ?? null,
     inviteeName: (data.inviteeName as string | null) ?? null,
     inviteeFirstName: (data.inviteeFirstName as string | null) ?? null,
+    inviteeMiddleName:
+      (data.inviteeMiddleName as string | null | undefined)?.trim() ||
+      (data.middleName as string | null | undefined)?.trim() ||
+      null,
     inviteeLastName: (data.inviteeLastName as string | null) ?? null,
+    title:
+      typeof data.title === 'string' && data.title.trim() ? data.title.trim() : null,
     inviteeEmail: (data.inviteeEmail as string | null) ?? null,
     role: (data.role as InviteRole) ?? 'member',
     status: (data.status as 'pending' | 'joined') ?? 'pending',

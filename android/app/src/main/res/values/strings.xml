@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DengiTree</string>
+    <string name="title_activity_main">DengiTree</string>
+    <string name="package_name">com.dengitree.app</string>
+    <string name="custom_url_scheme">com.dengitree.app</string>
+    <!-- Web OAuth client from google-services.json (client_type 3); required for Google ID tokens. -->
+    <string name="default_web_client_id">337660527133-96tvftmtj8svk203none12fuc9t3vvct.apps.googleusercontent.com</string>
+</resources>
+

@@ -286,6 +286,8 @@ export default function SupportPage() {
             </span>
           </div>
           <p>
+            {ticket.refNumber ? <strong>{ticket.refNumber}</strong> : null}
+            {ticket.refNumber ? ' · ' : ''}
             {supportCategoryLabel(ticket.category)}
             {ticket.assignedAdminName ? ` · ${ticket.assignedAdminName}` : ''}
             {ticket.createdAt ? ` · opened ${formatTime(ticket.createdAt)}` : ''}
@@ -445,6 +447,7 @@ export default function SupportPage() {
                 <div className="support-ticket-main">
                   <strong>{row.subject}</strong>
                   <span>
+                    {row.refNumber ? `${row.refNumber} · ` : ''}
                     {supportCategoryLabel(row.category)}
                     {row.lastMessage ? ` · ${row.lastMessage}` : ''}
                   </span>

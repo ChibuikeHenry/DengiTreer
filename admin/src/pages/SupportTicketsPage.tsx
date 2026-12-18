@@ -23,6 +23,7 @@ type SupportTicket = {
   displayName: string
   subject: string
   category: string
+  refNumber: string | null
   status: SupportTicketStatus
   chatId: string
   assignedAdminName: string | null
@@ -108,6 +109,10 @@ export default function SupportTicketsPage() {
               displayName: typeof data.displayName === 'string' ? data.displayName : 'Member',
               subject: typeof data.subject === 'string' ? data.subject : 'Support request',
               category: typeof data.category === 'string' ? data.category : 'other',
+              refNumber:
+                typeof data.refNumber === 'string' && data.refNumber.trim()
+                  ? data.refNumber.trim()
+                  : null,
               status,
               chatId:
                 typeof data.chatId === 'string' && data.chatId.trim()
@@ -138,6 +143,7 @@ export default function SupportTicketsPage() {
       const textMatch =
         !term ||
         ticket.subject.toLowerCase().includes(term) ||
+        ticket.refNumber?.toLowerCase().includes(term) ||
         ticket.email?.toLowerCase().includes(term) ||
         ticket.displayName.toLowerCase().includes(term) ||
         ticket.category.toLowerCase().includes(term)
@@ -315,6 +321,7 @@ export default function SupportTicketsPage() {
                     {statusBadge(ticket.status)}
                   </div>
                   <div style={{ marginTop: '0.25rem', fontSize: '0.8rem', color: '#5f7354' }}>
+                    {ticket.refNumber ? `${ticket.refNumber} · ` : ''}
                     {ticket.displayName}
                     {ticket.email ? ` · ${ticket.email}` : ''}
                   </div>
@@ -344,6 +351,8 @@ export default function SupportTicketsPage() {
                 <div>
                   <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.2rem' }}>{selected.subject}</h2>
                   <p style={{ margin: 0, color: '#5f7354', fontSize: '0.88rem' }}>
+                    {selected.refNumber ? <strong>{selected.refNumber}</strong> : null}
+                    {selected.refNumber ? ' · ' : ''}
                     {selected.displayName}
                     {selected.email ? ` · ${selected.email}` : ''} · {selected.category} ·{' '}
                     {statusLabel(selected.status)}

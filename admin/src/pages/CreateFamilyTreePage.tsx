@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   collection,
   onSnapshot,
@@ -284,8 +284,14 @@ export default function CreateFamilyTreePage() {
     }
   }
 
-  const accountTreeData = useUserFamilyTree(accountFocusUid)
-  const memberTreeData = useMemberSubtree(memberFocus?.hostUid ?? null, memberFocus?.member ?? null)
+  // Host account tree: also loaded while focused on a member so sparse sub-trees can be
+  // hydrated with relatives already linked on the host tree.
+  const accountTreeData = useUserFamilyTree(accountFocusUid ?? memberFocus?.hostUid ?? null)
+  const memberTreeData = useMemberSubtree(
+    memberFocus?.hostUid ?? null,
+    memberFocus?.member ?? null,
+    accountTreeData.members,
+  )
   const userTreeData = memberFocus ? memberTreeData : accountTreeData
 
   const activeTreeUser = useMemo(() => {
@@ -307,6 +313,10 @@ export default function CreateFamilyTreePage() {
     }
     return { treeOwnerUid: activeFocus.hostUid, builtForMemberId: activeFocus.member.id }
   }, [activeFocus, buildingTreeForUser])
+
+  const editingFocusSelf = Boolean(
+    editingMember && activeFocus?.kind === 'member' && editingMember.id === activeFocus.member.id,
+  )
 
   const selectedMember = useMemo(() => {
     if (!selectedMemberId || selectedMemberId === 'self') {
@@ -1061,7 +1071,7 @@ export default function CreateFamilyTreePage() {
       {editingMember && buildingTreeForUser && activeTreeUser && writeTarget ? (
         <AddRelativeModal
           role={roleToAddType(editingMember.rawRole)}
-          focusName={activeTreeUser.name}
+          focusName={editingFocusSelf ? accountTreeData.ownerName || activeTreeUser.name : activeTreeUser.name}
           treeOwnerUid={
             resolveMemberWriteTarget(editingMember)?.treeOwnerUid ?? writeTarget.treeOwnerUid
           }
@@ -1069,7 +1079,10 @@ export default function CreateFamilyTreePage() {
             resolveMemberWriteTarget(editingMember)?.builtForMemberId ??
             writeTarget.builtForMemberId
           }
-          treeMembers={userTreeData.members}
+          // The focus person's own profile lives on the host tree, so its parent links
+          // (and pick lists) must resolve against host members.
+          treeMembers={editingFocusSelf ? accountTreeData.members : userTreeData.members}
+          connectionMembers={userTreeData.members}
           editingMember={editingMember}
           onClose={() => setEditingMember(null)}
           onCreated={() => {
@@ -1455,6 +1468,27 @@ function TreeBuilderCanvasView({
                 </div>
               ) : null}
 
+              {grandparents.length > 0 ? (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.15rem',
+                    color: '#4f6544',
+                  }}
+                >
+                  <div style={{ width: 2, height: 16, background: '#7e9c6b', borderRadius: 2 }} />
+                  <svg width="16" height="10" viewBox="0 0 16 10" fill="none">
+                    <path d="M8 10L1 0h14L8 10z" fill="#34611d" />
+                  </svg>
+                  <span style={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                    Grandparents → Parents
+                  </span>
+                </div>
+              ) : null}
+
               {/* Parents */}
               <div style={{ textAlign: 'center', width: '100%' }}>
                 <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: '#68775f', fontWeight: 700 }}>Parents</span>
@@ -1488,6 +1522,25 @@ function TreeBuilderCanvasView({
                     +
                   </button>
                 </div>
+              </div>
+
+              <div
+                aria-hidden="true"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '0.15rem',
+                  color: '#4f6544',
+                }}
+              >
+                <div style={{ width: 2, height: 16, background: '#7e9c6b', borderRadius: 2 }} />
+                <svg width="16" height="10" viewBox="0 0 16 10" fill="none">
+                  <path d="M8 10L1 0h14L8 10z" fill="#34611d" />
+                </svg>
+                <span style={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                  Parents → Self
+                </span>
               </div>
 
               {/* Self, Siblings & Spouses */}
@@ -2242,6 +2295,122 @@ function adminParentPickOptions(
   return { fathers: [], mothers: [] }
 }
 
+/** Keeps a hydrated shared-parent id selectable when the pick list doesn't include it. */
+function withExistingParentOption(
+  options: AdminParentOption[],
+  selectedId: string,
+  members: AdminTreeMember[],
+): AdminParentOption[] {
+  const id = selectedId.replace(/__as_mother$/, '').trim()
+  if (!id || options.some((o) => o.id === id)) return options
+  const match = members.find((m) => m.id === id)
+  const label = match
+    ? match.name.replace(/\s*\(Self\)\s*$/i, '')
+    : id === 'self'
+      ? 'Tree owner'
+      : 'Linked parent (existing)'
+  return [...options, { id, label }]
+}
+
+type ConnectionGroup = { label: string; names: string[] }
+
+function isParentRole(role: string): boolean {
+  return role === 'parent' || role === 'father' || role === 'mother'
+}
+
+/**
+ * Read-only summary of who `editing` is already connected to (parents / spouse / siblings /
+ * children). `members` is the tree the edit happens in; `focusName` is that tree's focus person.
+ */
+function describeExistingConnections(
+  editing: AdminTreeMember,
+  members: AdminTreeMember[],
+  focusName: string,
+): ConnectionGroup[] {
+  const clean = (m: AdminTreeMember) => m.name.replace(/\s*\(Self\)\s*$/i, '')
+  const groups: ConnectionGroup[] = []
+  const push = (label: string, people: Array<AdminTreeMember | string | undefined | null>) => {
+    const names = Array.from(
+      new Set(
+        people
+          .map((p) => (typeof p === 'string' ? p : p ? clean(p) : ''))
+          .filter((n) => n.trim().length > 0),
+      ),
+    )
+    if (!names.length) return
+    const existing = groups.find((g) => g.label === label)
+    if (existing) {
+      existing.names = Array.from(new Set([...existing.names, ...names]))
+    } else {
+      groups.push({ label, names })
+    }
+  }
+
+  const self = members.find((m) => m.isSelf)
+  const others = members.filter((m) => !m.isSelf && m.id !== editing.id)
+  const role = editing.rawRole
+  const sharesParent = (m: AdminTreeMember) => {
+    const ids = [m.sharedFatherMemberId, m.sharedMotherMemberId].filter(Boolean)
+    return ids.length === 0 || ids.includes(editing.id)
+  }
+
+  // Editing the view's own focus person: list everything linked to them.
+  if (self && self.id === editing.id) {
+    push('Parents', others.filter((m) => isParentRole(m.rawRole)))
+    push('Spouse', others.filter((m) => m.rawRole === 'spouse'))
+    push('Siblings', others.filter((m) => m.rawRole === 'sibling'))
+    push('Children', others.filter((m) => m.rawRole === 'child'))
+    push('Grandparents', others.filter((m) => m.rawRole === 'grandparent'))
+    return groups
+  }
+
+  const focus = self ? clean(self) : focusName
+  push('Connected to', [`${editing.relationship} of ${focus}`])
+
+  if (role === 'child' || role === 'sibling') {
+    const parentIds = [editing.sharedFatherMemberId, editing.sharedMotherMemberId]
+    push(
+      'Parents',
+      parentIds
+        .filter((id): id is string => Boolean(id))
+        .map((id) => members.find((m) => m.id === id) ?? (id === self?.id ? self : null)),
+    )
+  } else if (isParentRole(role)) {
+    push('Spouse', others.filter((m) => isParentRole(m.rawRole)))
+    push('Children', [focus, ...others.filter((m) => m.rawRole === 'sibling' && sharesParent(m))])
+  } else if (role === 'spouse') {
+    push('Spouse', [focus])
+    push('Children', others.filter((m) => m.rawRole === 'child' && sharesParent(m)))
+  } else if (role === 'grandparent' || role === 'great-grandparent') {
+    push(
+      'Children',
+      others.filter(
+        (m) =>
+          isParentRole(m.rawRole) &&
+          ((editing.lineageSide === 'paternal' && (m.parentSlot === 'father' || m.rawRole === 'father')) ||
+            (editing.lineageSide === 'maternal' && (m.parentSlot === 'mother' || m.rawRole === 'mother'))),
+      ),
+    )
+    push(
+      'Spouse',
+      others.filter(
+        (m) => m.rawRole === 'grandparent' && m.lineageSide === editing.lineageSide && m.id !== editing.id,
+      ),
+    )
+  }
+
+  // Anyone who lists this person as a shared parent.
+  push(
+    'Children',
+    others.filter(
+      (m) =>
+        (m.rawRole === 'child' || m.rawRole === 'sibling') &&
+        (m.sharedFatherMemberId === editing.id || m.sharedMotherMemberId === editing.id),
+    ),
+  )
+  return groups
+}
+
 /* Modal for Admin to Add / Edit Relative for the focused person */
 function AddRelativeModal({
   role,
@@ -2249,6 +2418,7 @@ function AddRelativeModal({
   treeOwnerUid,
   builtForMemberId,
   treeMembers = [],
+  connectionMembers,
   editingMember = null,
   onClose,
   onCreated,
@@ -2258,6 +2428,8 @@ function AddRelativeModal({
   treeOwnerUid: string
   builtForMemberId: string | null
   treeMembers?: AdminTreeMember[]
+  /** Members used for the read-only "Existing connections" summary (defaults to treeMembers). */
+  connectionMembers?: AdminTreeMember[]
   editingMember?: AdminTreeMember | null
   onClose: () => void
   onCreated: () => void
@@ -2317,19 +2489,46 @@ function AddRelativeModal({
   const [siblingRelationship, setSiblingRelationship] = useState(
     editingMember?.siblingRelationship || 'brother',
   )
-  const [sharedFatherId, setSharedFatherId] = useState('')
-  const [sharedMotherId, setSharedMotherId] = useState('')
+  const [sharedFatherId, setSharedFatherId] = useState(editingMember?.sharedFatherMemberId ?? '')
+  const [sharedMotherId, setSharedMotherId] = useState(editingMember?.sharedMotherMemberId ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const hasStoredParentLinks = Boolean(
+    editingMember?.sharedFatherMemberId || editingMember?.sharedMotherMemberId,
+  )
+  const autoFilledParentsRef = useRef(false)
+
+  // Pre-select a lone parent option once. Never overwrite hydrated links when editing,
+  // and don't re-fill after the admin deliberately clears a select.
   useEffect(() => {
-    if (parentOptions.fathers.length === 1 && !sharedFatherId) {
-      setSharedFatherId(parentOptions.fathers[0].id)
+    if (autoFilledParentsRef.current) return
+    if (parentOptions.fathers.length === 0 && parentOptions.mothers.length === 0) return
+    autoFilledParentsRef.current = true
+    if (isEdit && hasStoredParentLinks) return
+    if (parentOptions.fathers.length === 1) {
+      setSharedFatherId((prev) => prev || parentOptions.fathers[0].id)
     }
-    if (parentOptions.mothers.length === 1 && !sharedMotherId) {
-      setSharedMotherId(parentOptions.mothers[0].id)
+    if (parentOptions.mothers.length === 1) {
+      setSharedMotherId((prev) => prev || parentOptions.mothers[0].id)
     }
-  }, [parentOptions, sharedFatherId, sharedMotherId])
+  }, [parentOptions, isEdit, hasStoredParentLinks])
+
+  // Keep hydrated links selectable even when the pick list doesn't contain that person.
+  const fatherOptions = useMemo(
+    () => withExistingParentOption(parentOptions.fathers, sharedFatherId, treeMembers),
+    [parentOptions.fathers, sharedFatherId, treeMembers],
+  )
+  const motherOptions = useMemo(
+    () => withExistingParentOption(parentOptions.mothers, sharedMotherId, treeMembers),
+    [parentOptions.mothers, sharedMotherId, treeMembers],
+  )
+
+  const existingConnections = useMemo(
+    () =>
+      editingMember ? describeExistingConnections(editingMember, connectionMembers ?? treeMembers, focusName) : [],
+    [editingMember, connectionMembers, treeMembers, focusName],
+  )
 
   const roleTitleMap: Record<AddRoleType, string> = {
     grandparent: 'Grandparent',
@@ -2378,24 +2577,27 @@ function AddRelativeModal({
       parentKind: role === 'parent' ? parentKind : null,
       lineageSide: role === 'grandparent' ? lineageSide : null,
       siblingRelationship: role === 'sibling' ? siblingRelationship : null,
-      sharedFatherMemberId:
-        role === 'child' || role === 'sibling'
-          ? sharedFatherId.replace(/__as_mother$/, '').trim() || null
-          : null,
-      sharedMotherMemberId:
-        role === 'child' || role === 'sibling'
-          ? sharedMotherId.replace(/__as_mother$/, '').trim() || null
-          : null,
     } as const
+
+    // Shared parent links only apply to child/sibling. For other roles they are omitted
+    // entirely (not null) so incidental edits never wipe existing links.
+    const sharedParents =
+      role === 'child' || role === 'sibling'
+        ? {
+            sharedFatherMemberId: sharedFatherId.replace(/__as_mother$/, '').trim() || null,
+            sharedMotherMemberId: sharedMotherId.replace(/__as_mother$/, '').trim() || null,
+          }
+        : {}
 
     try {
       if (isEdit && editingMember) {
         await adminUpdateFamilyMemberForTree({
           ...payload,
+          ...sharedParents,
           token: editingMember.id,
         })
       } else {
-        await adminCreateFamilyMemberForTree(payload)
+        await adminCreateFamilyMemberForTree({ ...payload, ...sharedParents })
       }
       onCreated()
     } catch (err: unknown) {
@@ -2486,6 +2688,39 @@ function AddRelativeModal({
             }}
           >
             {error}
+          </div>
+        ) : null}
+
+        {isEdit && existingConnections.length > 0 ? (
+          <div
+            style={{
+              background: '#f3f8ee',
+              border: '1px solid #c9dcb8',
+              borderRadius: '10px',
+              padding: '0.6rem 0.8rem',
+              marginBottom: '0.85rem',
+            }}
+          >
+            <h4 style={{ ...sectionTitleStyle, margin: '0 0 0.35rem' }}>Existing connections</h4>
+            <ul
+              style={{
+                margin: 0,
+                padding: 0,
+                listStyle: 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.2rem',
+                fontSize: '0.78rem',
+                color: '#2f3a28',
+                lineHeight: 1.4,
+              }}
+            >
+              {existingConnections.map((group) => (
+                <li key={group.label}>
+                  <strong>{group.label}:</strong> {group.names.join(', ')}
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
 
@@ -2628,17 +2863,17 @@ function AddRelativeModal({
                     <select
                       value={sharedFatherId}
                       onChange={(e) => setSharedFatherId(e.target.value)}
-                      required={role === 'child' && parentOptions.fathers.length > 0}
+                      required={role === 'child' && fatherOptions.length > 0}
                       style={fieldInputStyle}
                     >
                       <option value="">Select father</option>
-                      {parentOptions.fathers.map((opt) => (
+                      {fatherOptions.map((opt) => (
                         <option key={`f-${opt.id}`} value={opt.id}>
                           {opt.label}
                         </option>
                       ))}
                     </select>
-                    {parentOptions.fathers.length === 0 ? (
+                    {fatherOptions.length === 0 ? (
                       <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', color: '#5c6456' }}>
                         {role === 'child'
                           ? 'Set gender on the focus person or add a male spouse first.'
@@ -2651,17 +2886,17 @@ function AddRelativeModal({
                     <select
                       value={sharedMotherId}
                       onChange={(e) => setSharedMotherId(e.target.value)}
-                      required={role === 'child' && parentOptions.mothers.length > 0}
+                      required={role === 'child' && motherOptions.length > 0}
                       style={fieldInputStyle}
                     >
                       <option value="">Select mother</option>
-                      {parentOptions.mothers.map((opt) => (
+                      {motherOptions.map((opt) => (
                         <option key={`m-${opt.id}`} value={opt.id}>
                           {opt.label}
                         </option>
                       ))}
                     </select>
-                    {parentOptions.mothers.length === 0 ? (
+                    {motherOptions.length === 0 ? (
                       <span style={{ display: 'block', marginTop: '0.25rem', fontSize: '0.72rem', color: '#5c6456' }}>
                         {role === 'child'
                           ? 'Set gender on the focus person or add a female spouse first.'

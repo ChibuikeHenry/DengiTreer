@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import MarketingHeader from '../components/MarketingHeader'
 import { DashIcons } from '../components/DashboardLayout'
@@ -27,17 +27,11 @@ export default function ConcessionRequestPage({ embedded = false }: ConcessionRe
   const [reason, setReason] = useState('')
   const [reasonOpen, setReasonOpen] = useState(false)
   const [details, setDetails] = useState('')
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [submitted, setSubmitted] = useState(false)
 
-  useEffect(() => {
-    if (user?.email) {
-      setEmail((prev) => prev || user.email || '')
-    }
-  }, [user?.email])
+  const accountEmail = user?.email?.trim().toLowerCase() || ''
 
   const reasonLabel =
     CONCESSION_REASONS.find((item) => item.value === reason)?.label ?? ''
@@ -45,16 +39,21 @@ export default function ConcessionRequestPage({ embedded = false }: ConcessionRe
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!reason) return
+    if (!user?.uid || !accountEmail) {
+      setError('Sign in with an account email to request a concession.')
+      return
+    }
     setError('')
     setSubmitting(true)
     try {
       await addDoc(collection(db, 'concessionRequests'), {
-        uid: user?.uid ?? null,
+        uid: user.uid,
         reason,
         reasonLabel,
         details: details.trim() || null,
-        phone: phone.trim() || null,
-        email: email.trim().toLowerCase(),
+        // Contact is taken from the signed-in account — not editable on this form.
+        phone: null,
+        email: accountEmail,
         status: 'pending',
         createdAt: serverTimestamp(),
       })
@@ -70,7 +69,7 @@ export default function ConcessionRequestPage({ embedded = false }: ConcessionRe
     <div className="concession-success" role="status">
       <p>
         Thank you for reaching out. We will review your request and contact you at{' '}
-        <strong>{email}</strong> soon.
+        <strong>{accountEmail}</strong> soon.
       </p>
       <Link
         to={embedded ? '/home/premium' : '/pricing'}
@@ -149,29 +148,15 @@ export default function ConcessionRequestPage({ embedded = false }: ConcessionRe
         />
       </label>
 
-      <div className="concession-contact-row">
-        <label className="concession-field">
-          <span className="concession-label">Phone Number</span>
-          <input
-            type="tel"
-            placeholder="Enter phone number"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            autoComplete="tel"
-          />
-        </label>
-        <label className="concession-field">
-          <span className="concession-label">Email Address</span>
-          <input
-            type="email"
-            required
-            placeholder="Enter email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="email"
-          />
-        </label>
-      </div>
+      {accountEmail ? (
+        <p className="concession-account-note">
+          We will reply to your DengiTree account email: <strong>{accountEmail}</strong>
+        </p>
+      ) : (
+        <p className="modal-form-error" role="alert">
+          Sign in so we can use your account email for this request.
+        </p>
+      )}
 
       {error ? (
         <p className="modal-form-error" role="alert">
@@ -179,7 +164,11 @@ export default function ConcessionRequestPage({ embedded = false }: ConcessionRe
         </p>
       ) : null}
 
-      <button type="submit" className="concession-submit" disabled={submitting || !reason}>
+      <button
+        type="submit"
+        className="concession-submit"
+        disabled={submitting || !reason || !accountEmail}
+      >
         {submitting ? 'Submitting…' : 'Submit Request'}
       </button>
     </form>

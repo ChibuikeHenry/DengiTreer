@@ -76,6 +76,12 @@ export default function ChatPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
+    if (!chatId) return
+    document.documentElement.classList.add('chat-thread-open')
+    return () => document.documentElement.classList.remove('chat-thread-open')
+  }, [chatId])
+
+  useEffect(() => {
     if (!user) return
     let cancelled = false
     void resolveUserProfileForForm(user).then((profile) => {
@@ -563,9 +569,11 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="chat-workspace">
+    <div className={`chat-workspace${chatId ? ' has-thread' : ' is-list'}`}>
       <aside className="chat-sidebar-panel" aria-label="Family members">
-        <h1>Family Members</h1>
+        <header className="chat-sidebar-head">
+          <h1>Chats</h1>
+        </header>
         <label className="chat-member-search">
           <span className="sr-only">Search family members</span>
           <span className="chat-member-search-icon" aria-hidden="true">
@@ -575,7 +583,7 @@ export default function ChatPage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search family members..."
+            placeholder="Search chats"
           />
         </label>
 
@@ -725,6 +733,17 @@ export default function ChatPage() {
             <>
               <header className="chat-thread-panel-head">
                 <div className="chat-thread-panel-head-main">
+                  <button
+                    type="button"
+                    className="chat-thread-back"
+                    aria-label="Back to chats"
+                    onClick={() => {
+                      setShowGroupInfo(false)
+                      navigate('/home/chat')
+                    }}
+                  >
+                    ←
+                  </button>
                   {family || broadcast ? (
                     <span className="chat-group-badge" aria-hidden="true">
                       {broadcast ? 'DT' : 'F'}
@@ -797,11 +816,13 @@ export default function ChatPage() {
                 ) : (
                   messages.map((message) => {
                     const mine = !broadcast && message.senderId === user?.uid
-                    const senderLabel =
-                      message.senderLabel?.trim() ||
-                      (chat
-                        ? participantDisplayName(chat, message.senderId, 'DengiTree Admin')
-                        : 'DengiTree Admin')
+                    // Broadcasts always show the brand, never the posting admin's name.
+                    const senderLabel = broadcast
+                      ? 'DengiTree Announcements'
+                      : message.senderLabel?.trim() ||
+                        (chat
+                          ? participantDisplayName(chat, message.senderId, 'DengiTree Admin')
+                          : 'DengiTree Admin')
                     return (
                       <div
                         key={message.id}

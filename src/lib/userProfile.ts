@@ -6,6 +6,8 @@ export type UserProfile = {
   firstName: string
   lastName: string
   middleName: string
+  /** Optional honorific (Mr, Mrs, Pastor, …). */
+  title?: string
   email: string
   phone?: string
   photoURL?: string
@@ -22,6 +24,48 @@ export type UserProfile = {
   familyRole?: string
   claimedInviteToken?: string
   inviteToken?: string
+  /** Premium access end (paid plan or free trial). Written by Cloud Functions only. */
+  premiumExpiresAt?: Date | null
+  /** Set when the one-time 30-day free trial was granted at signup. */
+  premiumTrialStartedAt?: Date | null
+  premiumPlanId?: string
+}
+
+function parseFirestoreDate(value: unknown): Date | null {
+  if (!value) return null
+  if (value instanceof Date) return value
+  if (typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function') {
+    try {
+      const date = (value as { toDate: () => Date }).toDate()
+      return Number.isNaN(date.getTime()) ? null : date
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/** True while `premiumExpiresAt` is in the future (paid plan or free trial). */
+export function hasActivePremium(
+  profile: Pick<UserProfile, 'premiumExpiresAt'> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const expires = profile?.premiumExpiresAt
+  return Boolean(expires && expires.getTime() > now.getTime())
+}
+
+/** Whole days left on an active free trial (not yet upgraded to a paid plan), else null. */
+export function premiumTrialDaysLeft(
+  profile:
+    | Pick<UserProfile, 'premiumExpiresAt' | 'premiumTrialStartedAt' | 'premiumPlanId'>
+    | null
+    | undefined,
+  now: Date = new Date(),
+): number | null {
+  if (!profile?.premiumTrialStartedAt || profile.premiumPlanId) return null
+  if (!hasActivePremium(profile, now)) return null
+  const ms = (profile.premiumExpiresAt as Date).getTime() - now.getTime()
+  return Math.max(1, Math.ceil(ms / (24 * 60 * 60 * 1000)))
 }
 
 export function isChatEnabled(profile: Pick<UserProfile, 'chatEnabled'> | null | undefined) {
@@ -53,11 +97,15 @@ export function parseDisplayName(displayName: string | null | undefined): {
   }
 }
 
-export function profileFullName(profile: Pick<UserProfile, 'firstName' | 'middleName' | 'lastName'>) {
-  return [profile.firstName, profile.middleName, profile.lastName]
+export function profileFullName(
+  profile: Pick<UserProfile, 'firstName' | 'middleName' | 'lastName' | 'title'>,
+) {
+  const name = [profile.firstName, profile.middleName, profile.lastName]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(' ')
+  const title = profile.title?.trim()
+  return title && name ? `${title} ${name}` : name
 }
 
 export function hasSavedProfileName(
@@ -124,6 +172,7 @@ export async function saveUserProfile(
   if (profile.firstName !== undefined) payload.firstName = profile.firstName
   if (profile.middleName !== undefined) payload.middleName = profile.middleName
   if (profile.lastName !== undefined) payload.lastName = profile.lastName
+  if (profile.title !== undefined) payload.title = profile.title.trim() || null
   if (profile.email !== undefined) payload.email = profile.email.toLowerCase()
   if (profile.phone !== undefined) payload.phone = profile.phone
   if (profile.photoURL !== undefined) payload.photoURL = profile.photoURL
@@ -156,6 +205,7 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
     firstName: String(data.firstName ?? ''),
     middleName: String(data.middleName ?? ''),
     lastName: String(data.lastName ?? ''),
+    title: data.title ? String(data.title).trim() : undefined,
     email: String(data.email ?? ''),
     phone: data.phone ? String(data.phone) : undefined,
     photoURL: data.photoURL ? String(data.photoURL) : undefined,
@@ -181,6 +231,9 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
       ? String(data.claimedInviteToken)
       : undefined,
     inviteToken: data.inviteToken ? String(data.inviteToken) : undefined,
+    premiumExpiresAt: parseFirestoreDate(data.premiumExpiresAt),
+    premiumTrialStartedAt: parseFirestoreDate(data.premiumTrialStartedAt),
+    premiumPlanId: data.premiumPlanId ? String(data.premiumPlanId) : undefined,
   }
 }
 
@@ -199,6 +252,7 @@ export async function resolveUserProfileForForm(user: {
       firstName: stored.firstName || fromAuth.firstName,
       middleName: stored.middleName || fromAuth.middleName,
       lastName: stored.lastName || fromAuth.lastName,
+      title: stored.title,
       email: stored.email || fromAuth.email,
       phone: stored.phone,
       photoURL: stored.photoURL,
@@ -214,6 +268,9 @@ export async function resolveUserProfileForForm(user: {
       familyRole: stored.familyRole,
       claimedInviteToken: stored.claimedInviteToken,
       inviteToken: stored.inviteToken,
+      premiumExpiresAt: stored.premiumExpiresAt,
+      premiumTrialStartedAt: stored.premiumTrialStartedAt,
+      premiumPlanId: stored.premiumPlanId,
     }
   } catch {
     return fromAuth

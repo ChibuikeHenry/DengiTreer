@@ -18,9 +18,10 @@ import { formatDisplayDate } from '../lib/lifeDates'
 import { getCallableErrorMessage } from '../lib/invitations'
 import { memberPrivacyScopeLabel } from '../lib/memberPrivacy'
 import { isClaimedTreeMember } from '../lib/profileClaim'
-import { resolveExploreAccess } from '../lib/treeExplore'
+import { exploreTreeHref, resolveExploreAccess } from '../lib/treeExplore'
 import {
   fetchUserProfile,
+  hasActivePremium,
   profileFullName,
   resolveUserProfileForForm,
   type UserProfile,
@@ -49,8 +50,10 @@ export default function ClaimedMemberProfilePage() {
   const [viewerGender, setViewerGender] = useState<string | null>(null)
   const [viewerPhotoURL, setViewerPhotoURL] = useState<string | null>(null)
   const [viewerPosition, setViewerPosition] = useState<string | null>(null)
+  const [viewerPremium, setViewerPremium] = useState<boolean | null>(null)
   const [canExplore, setCanExplore] = useState(false)
   const [exploreRootUid, setExploreRootUid] = useState<string | null>(null)
+  const [exploreFocusMemberId, setExploreFocusMemberId] = useState<string | null>(null)
   const [treeOwnerProfile, setTreeOwnerProfile] = useState<UserProfile | null>(null)
   const [startingChat, setStartingChat] = useState(false)
   const [chatError, setChatError] = useState('')
@@ -101,6 +104,7 @@ export default function ClaimedMemberProfilePage() {
       setViewerGender(profile.gender?.trim() || null)
       setViewerPhotoURL(user.photoURL ?? profile.photoURL ?? null)
       setViewerPosition(profile.familyRole ?? null)
+      setViewerPremium(hasActivePremium(profile))
     })()
     return () => {
       cancelled = true
@@ -131,18 +135,22 @@ export default function ClaimedMemberProfilePage() {
     if (!member || !user?.uid) {
       setCanExplore(false)
       setExploreRootUid(null)
+      setExploreFocusMemberId(null)
       return
     }
     let cancelled = false
-    void resolveExploreAccess(user.uid, member, viewerInvitedByUid).then((result) => {
+    void resolveExploreAccess(user.uid, member, viewerInvitedByUid, {
+      treeHostUid: treeOwnerUid || viewerInvitedByUid || user.uid,
+    }).then((result) => {
       if (cancelled) return
       setCanExplore(result.allowed)
       setExploreRootUid(result.rootUid)
+      setExploreFocusMemberId(result.focusMemberId ?? null)
     })
     return () => {
       cancelled = true
     }
-  }, [member, user?.uid, viewerInvitedByUid])
+  }, [member, user?.uid, viewerInvitedByUid, treeOwnerUid])
 
   if (!member) {
     return (
@@ -311,13 +319,29 @@ export default function ClaimedMemberProfilePage() {
                   {startingChat ? 'Opening…' : 'Chat'}
                 </button>
               ) : null}
-              {canExplore && exploreRootUid ? (
+              {canExplore && exploreRootUid && viewerPremium ? (
                 <Link
-                  to={`/home/tree?explore=${encodeURIComponent(exploreRootUid)}`}
+                  to={exploreTreeHref(exploreRootUid, exploreFocusMemberId)}
                   className="claimed-explore-btn"
                 >
                   Explore Family Tree
                 </Link>
+              ) : null}
+              {canExplore && exploreRootUid && viewerPremium === false ? (
+                <span className="claimed-explore-locked">
+                  <button
+                    type="button"
+                    className="claimed-explore-btn is-locked"
+                    disabled
+                    aria-disabled="true"
+                    title="Explore Family Tree is a Premium feature"
+                  >
+                    Explore Family Tree
+                  </button>
+                  <Link to="/home/premium" className="claimed-premium-label">
+                    Premium feature
+                  </Link>
+                </span>
               ) : null}
             </div>
           ) : null}

@@ -12,6 +12,32 @@ dist
 dist-ssr
 *.local
 
+# Android / Capacitor
+android/.gradle
+android/app/build
+android/build
+android/local.properties
+android/captures
+*.jks
+*.keystore
+*.apk
+*.aab
+!releases/*.apk
+!releases/*.aab
+!android/app/src/main/assets/**
+
+# Flutter mobile shell
+mobile/.dart_tool/
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/build/
+mobile/.pub-cache/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/local.properties
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

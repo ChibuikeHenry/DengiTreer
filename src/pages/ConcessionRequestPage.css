@@ -131,6 +131,16 @@
   padding: 0.85rem 1rem;
 }
 
+.concession-account-note {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: #eef5e8;
+  color: #3a4a32;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 .concession-contact-row {
   display: grid;
   gap: 1rem;

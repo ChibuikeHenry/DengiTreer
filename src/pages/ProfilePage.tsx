@@ -36,6 +36,7 @@ export default function ProfilePage() {
   const [firstName, setFirstName] = useState('')
   const [middleName, setMiddleName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [title, setTitle] = useState('')
   const [dob, setDob] = useState('')
   const [gender, setGender] = useState('')
   const [status, setStatus] = useState<'living' | 'deceased'>('living')
@@ -65,6 +66,7 @@ export default function ProfilePage() {
       setFirstName(profile.firstName)
       setMiddleName(profile.middleName)
       setLastName(profile.lastName)
+      setTitle(profile.title?.trim() || '')
       setEmail(profile.email || user.email?.trim() || '')
       setPhone(profile.phone ?? '')
       setGender(profile.gender ?? '')
@@ -136,6 +138,7 @@ export default function ProfilePage() {
         firstName: firstName.trim(),
         middleName: middleName.trim(),
         lastName: lastName.trim(),
+        title: title.trim(),
         email: email.trim(),
         phone: phone.trim(),
         photoURL: nextPhotoURL,
@@ -222,12 +225,14 @@ export default function ProfilePage() {
                 firstName={firstName}
                 middleName={middleName}
                 lastName={lastName}
+                title={title}
                 dob={dob}
                 gender={gender}
                 status={status}
                 onFirstName={setFirstName}
                 onMiddleName={setMiddleName}
                 onLastName={setLastName}
+                onTitle={setTitle}
                 onDob={setDob}
                 onGender={setGender}
                 onStatus={setStatus}

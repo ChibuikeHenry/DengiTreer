@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore'
+import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
 
 export type AdminTreeMember = {
@@ -13,6 +13,9 @@ export type AdminTreeMember = {
   parentKind?: 'biological' | 'step' | 'adoptive' | null
   lineageSide?: 'paternal' | 'maternal' | null
   siblingRelationship?: string | null
+  /** Shared parent links for child/sibling nodes (member doc ids on the same tree). */
+  sharedFatherMemberId?: string | null
+  sharedMotherMemberId?: string | null
   firstName?: string | null
   middleName?: string | null
   lastName?: string | null
@@ -315,7 +318,9 @@ export function useUserFamilyTree(uid: string | null) {
 
         const name =
           m.displayName ||
-          [m.firstName, m.lastName].filter(Boolean).join(' ') ||
+          [m.firstName || m.inviteeFirstName, m.middleName || m.inviteeMiddleName, m.lastName || m.inviteeLastName]
+            .filter(Boolean)
+            .join(' ') ||
           m.inviteeName ||
           matchedUser?.name ||
           email ||
@@ -346,6 +351,8 @@ export function useUserFamilyTree(uid: string | null) {
           parentKind,
           lineageSide,
           siblingRelationship: m.siblingRelationship || null,
+          sharedFatherMemberId: m.sharedFatherMemberId ? String(m.sharedFatherMemberId) : null,
+          sharedMotherMemberId: m.sharedMotherMemberId ? String(m.sharedMotherMemberId) : null,
           firstName: m.firstName || m.inviteeFirstName || null,
           middleName: m.middleName || m.inviteeMiddleName || null,
           lastName: m.lastName || m.inviteeLastName || null,
@@ -462,6 +469,90 @@ export function useUserFamilyTree(uid: string | null) {
         members: allMembers,
         loading: false,
       })
+
+      // Promote parents-of-parents from memberTrees into ego grandparents.
+      void (async () => {
+        const parents = allMembers.filter(
+          (m) =>
+            !m.isSelf &&
+            (m.rawRole === 'father' || m.rawRole === 'mother' || m.rawRole === 'parent'),
+        )
+        if (!parents.length || !uid) return
+
+        const existingIds = new Set(allMembers.map((m) => m.id))
+        const synthesized: AdminTreeMember[] = []
+
+        await Promise.all(
+          parents.map(async (parent) => {
+            try {
+              const snap = await getDocs(
+                collection(db, 'users', uid, 'memberTrees', parent.id, 'familyMembers'),
+              )
+              const lineageSide: 'paternal' | 'maternal' | null =
+                parent.parentSlot === 'father'
+                  ? 'paternal'
+                  : parent.parentSlot === 'mother'
+                    ? 'maternal'
+                    : null
+
+              snap.docs.forEach((docSnap) => {
+                const m = docSnap.data()
+                const rawRole = String(m.role || 'member').toLowerCase().trim()
+                if (rawRole !== 'parent' && rawRole !== 'father' && rawRole !== 'mother') return
+                if (existingIds.has(docSnap.id)) return
+                existingIds.add(docSnap.id)
+
+                const parentSlot =
+                  m.parentSlot === 'father' || m.parentSlot === 'mother'
+                    ? m.parentSlot
+                    : rawRole === 'father'
+                      ? 'father'
+                      : rawRole === 'mother'
+                        ? 'mother'
+                        : null
+                const middleName = m.middleName ? String(m.middleName) : null
+                const name =
+                  String(m.displayName || '').trim() ||
+                  [m.firstName, middleName, m.lastName].filter(Boolean).join(' ').trim() ||
+                  String(m.inviteeEmail || '').trim() ||
+                  'Family member'
+
+                synthesized.push({
+                  id: docSnap.id,
+                  name,
+                  email: m.inviteeEmail ? String(m.inviteeEmail) : null,
+                  photoUrl: m.photoURL ? String(m.photoURL) : null,
+                  relationship: formatRoleLabel('grandparent', parentSlot, lineageSide),
+                  rawRole: 'grandparent',
+                  parentSlot,
+                  lineageSide,
+                  firstName: m.firstName ? String(m.firstName) : null,
+                  middleName,
+                  lastName: m.lastName ? String(m.lastName) : null,
+                  gender: m.gender ? String(m.gender) : null,
+                  memberStatus: m.memberStatus === 'deceased' ? 'deceased' : 'living',
+                  claimed: Boolean(m.claimedByUid || m.joinedUid || m.profileClaimed),
+                  claimedByUid: m.claimedByUid || m.joinedUid || null,
+                  targetTreeUid: m.claimedByUid || m.joinedUid || null,
+                  addedDate: formatDate(m.createdAt),
+                  editable: false,
+                })
+              })
+            } catch {
+              /* ignore missing sub-trees */
+            }
+          }),
+        )
+
+        if (synthesized.length === 0) return
+        setData((prev) => {
+          if (prev.loading) return prev
+          const ids = new Set(prev.members.map((m) => m.id))
+          const extra = synthesized.filter((m) => !ids.has(m.id))
+          if (extra.length === 0) return prev
+          return { ...prev, members: [...prev.members, ...extra] }
+        })
+      })()
     }
 
     // 0. Listen to all registered users
@@ -474,7 +565,7 @@ export function useUserFamilyTree(uid: string | null) {
         const photo = extractPhoto(uData)
         const name =
           uData.displayName ||
-          [uData.firstName, uData.lastName].filter(Boolean).join(' ') ||
+          [uData.firstName, uData.middleName, uData.lastName].filter(Boolean).join(' ') ||
           (email ? email.split('@')[0] : 'User')
 
         const info: UserRecordInfo = { uid: uDoc.id, photoUrl: photo, name, email }
@@ -491,7 +582,7 @@ export function useUserFamilyTree(uid: string | null) {
         const uData = userSnap.data()
         const name =
           uData.displayName ||
-          [uData.firstName, uData.lastName].filter(Boolean).join(' ') ||
+          [uData.firstName, uData.middleName, uData.lastName].filter(Boolean).join(' ') ||
           uData.email?.split('@')[0] ||
           'User'
         const email = uData.email || ''
@@ -523,6 +614,7 @@ export function useUserFamilyTree(uid: string | null) {
             rawRole: 'self',
             gender: typeof uData.gender === 'string' ? uData.gender : null,
             firstName: typeof uData.firstName === 'string' ? uData.firstName : null,
+            middleName: typeof uData.middleName === 'string' ? uData.middleName : null,
             lastName: typeof uData.lastName === 'string' ? uData.lastName : null,
             memberStatus: 'living',
             claimed: true,

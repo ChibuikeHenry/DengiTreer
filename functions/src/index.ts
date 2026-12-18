@@ -675,6 +675,7 @@ type UpdatePendingMemberInput = {
   firstName?: string
   middleName?: string
   lastName?: string
+  title?: string | null
   photoURL?: string | null
   bio?: string
   dateOfBirth?: string | null
@@ -738,6 +739,8 @@ export const updatePendingFamilyMemberProfile = onCall(async (request) => {
   const firstName = String(data.firstName ?? '').trim()
   const lastName = String(data.lastName ?? '').trim()
   const middleName = String(data.middleName ?? '').trim()
+  const title =
+    data.title === undefined ? undefined : String(data.title ?? '').trim() || null
   if (!firstName || !lastName) {
     throw new HttpsError('invalid-argument', 'First and last name are required.')
   }
@@ -812,6 +815,9 @@ export const updatePendingFamilyMemberProfile = onCall(async (request) => {
       inviteeName: inviteeName,
       memberStatus,
       updatedAt: FieldValue.serverTimestamp(),
+    }
+    if (title !== undefined) {
+      invitationUpdate.title = title
     }
     const previousEmail = normalizeInviteeEmail(doc.inviteeEmail)
     let newEmail: string | null = previousEmail
@@ -1284,20 +1290,21 @@ export {
   revokeAdminAccess,
   updateAdminPermissions,
 } from './adminAccounts'
-export { sendAdminBroadcast } from './adminBroadcast'
+export { sendAdminBroadcast, updateAdminBroadcast, deleteAdminBroadcast } from './adminBroadcast'
 export { sendDirectChatMessage } from './directChat'
 export {
   createSupportTicket,
   sendSupportAdminMessage,
   updateSupportTicketStatus,
 } from './supportTickets'
+export { reviewConcessionRequest } from './concessions'
 export {
   adminCreateFamilyMemberForTree,
   adminUpdateFamilyMemberForTree,
   adminRemoveFamilyMemberFromTree,
 } from './adminTreeBuild'
 export { untagSelfFromFamilyLibraryPhoto } from './familyLibraryUntag'
-export { initializePremiumPayment, verifyPremiumPayment } from './premiumPayments'
+export { initializePremiumPayment, verifyPremiumPayment, startPremiumTrial } from './premiumPayments'
 export {
   initializeTreeBuildPayment,
   verifyTreeBuildPayment,

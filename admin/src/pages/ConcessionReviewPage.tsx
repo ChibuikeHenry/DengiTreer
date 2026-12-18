@@ -1,14 +1,29 @@
 import { useMemo, useState } from 'react'
+import { httpsCallable } from 'firebase/functions'
 import AdminPageToolbar from '../components/AdminPageToolbar'
 import StatusBadge from '../components/StatusBadge'
+import { functions } from '../firebase'
 import {
-  updateConcessionRequestStatus,
   useRealConcessionRequests,
   type ConcessionRequestStatus,
   type RealConcessionRequest,
 } from '../lib/adminDataService'
 
 type StatusFilter = 'all' | ConcessionRequestStatus
+
+const CONCESSION_DURATIONS = [
+  { id: '1day', label: '1 day' },
+  { id: '7days', label: '7 days' },
+  { id: '1month', label: '1 month' },
+  { id: '3months', label: '3 months' },
+  { id: '6months', label: '6 months' },
+  { id: '1year', label: '1 year' },
+] as const
+
+const reviewConcessionRequestFn = httpsCallable<
+  { requestId: string; status: 'approved' | 'rejected'; durationId?: string },
+  { ok: boolean; status: string; premiumExpiresAt?: string | null }
+>(functions, 'reviewConcessionRequest')
 
 function statusBadge(status: ConcessionRequestStatus) {
   if (status === 'approved') return <StatusBadge variant="Active" />
@@ -22,6 +37,8 @@ export default function ConcessionReviewPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState('')
+  const [approveRow, setApproveRow] = useState<RealConcessionRequest | null>(null)
+  const [durationId, setDurationId] = useState<(typeof CONCESSION_DURATIONS)[number]['id']>('1month')
 
   const filtered = useMemo(() => {
     const term = searchTerm.toLowerCase().trim()
@@ -41,13 +58,31 @@ export default function ConcessionReviewPage() {
   const approvedCount = requests.filter((r) => r.status === 'approved').length
   const rejectedCount = requests.filter((r) => r.status === 'rejected').length
 
-  async function handleReview(row: RealConcessionRequest, status: 'approved' | 'rejected') {
+  async function handleReject(row: RealConcessionRequest) {
     setActionError('')
     setBusyId(row.id)
     try {
-      await updateConcessionRequestStatus(row.id, status)
+      await reviewConcessionRequestFn({ requestId: row.id, status: 'rejected' })
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not update this request.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleApproveConfirm() {
+    if (!approveRow) return
+    setActionError('')
+    setBusyId(approveRow.id)
+    try {
+      await reviewConcessionRequestFn({
+        requestId: approveRow.id,
+        status: 'approved',
+        durationId,
+      })
+      setApproveRow(null)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not approve this request.')
     } finally {
       setBusyId(null)
     }
@@ -161,17 +196,20 @@ export default function ConcessionReviewPage() {
                             type="button"
                             className="dt-link-btn"
                             disabled={busyId === row.id}
-                            onClick={() => void handleReview(row, 'approved')}
+                            onClick={() => {
+                              setDurationId('1month')
+                              setApproveRow(row)
+                            }}
                           >
-                            {busyId === row.id ? 'Saving…' : 'Approve'}
+                            Approve
                           </button>
                           <button
                             type="button"
                             className="dt-link-btn dt-link-btn--danger"
                             disabled={busyId === row.id}
-                            onClick={() => void handleReview(row, 'rejected')}
+                            onClick={() => void handleReject(row)}
                           >
-                            Reject
+                            {busyId === row.id ? 'Saving…' : 'Reject'}
                           </button>
                         </div>
                       ) : (
@@ -195,6 +233,80 @@ export default function ConcessionReviewPage() {
           </table>
         </div>
       </section>
+
+      {approveRow ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="concession-duration-title"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(20, 36, 12, 0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 80,
+            padding: '1rem',
+          }}
+        >
+          <div
+            style={{
+              width: 'min(100%, 26rem)',
+              background: '#fff',
+              borderRadius: '14px',
+              padding: '1.25rem 1.35rem',
+              boxShadow: '0 16px 40px rgba(0,0,0,0.18)',
+            }}
+          >
+            <h3 id="concession-duration-title" style={{ margin: '0 0 0.35rem', fontSize: '1.1rem' }}>
+              Approve concession
+            </h3>
+            <p style={{ margin: '0 0 1rem', color: '#5c6456', fontSize: '0.9rem' }}>
+              Choose how long premium access lasts for <strong>{approveRow.email || 'this member'}</strong>.
+            </p>
+            <label style={{ display: 'grid', gap: '0.35rem', marginBottom: '1rem' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Duration</span>
+              <select
+                value={durationId}
+                onChange={(e) =>
+                  setDurationId(e.target.value as (typeof CONCESSION_DURATIONS)[number]['id'])
+                }
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '8px',
+                  border: '1px solid #c9dcb8',
+                  fontSize: '0.92rem',
+                }}
+              >
+                {CONCESSION_DURATIONS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+              <button
+                type="button"
+                className="dt-link-btn"
+                disabled={busyId === approveRow.id}
+                onClick={() => setApproveRow(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="dt-link-btn"
+                disabled={busyId === approveRow.id}
+                onClick={() => void handleApproveConfirm()}
+                style={{ fontWeight: 700 }}
+              >
+                {busyId === approveRow.id ? 'Granting…' : 'Confirm approve'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   )
 }

@@ -1,5 +1,7 @@
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import MarketingHeader, { MarketingLogo } from '../components/MarketingHeader'
+import { useAuth } from '../context/AuthContext'
+import { isNativeApp } from '../lib/nativeShell'
 import './FeaturesPage.css'
 import './LandingPage.css'
 
@@ -202,6 +204,20 @@ function Icon({ name }: { name: IconName }) {
 }
 
 export default function LandingPage() {
+  const { user, loading } = useAuth()
+
+  // Installed app opens into auth/home instead of the marketing website.
+  if (isNativeApp()) {
+    if (loading) {
+      return (
+        <div className="auth-loading">
+          <p>Loading…</p>
+        </div>
+      )
+    }
+    return <Navigate to={user ? '/home' : '/login'} replace />
+  }
+
   return (
     <div className="site" id="top">
       <MarketingHeader />

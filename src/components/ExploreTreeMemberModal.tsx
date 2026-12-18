@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import ProfileAvatar from './ProfileAvatar'
 import { treeMemberRoleLabel, type TreeMember } from '../lib/familyTreeMembers'
 import { canViewerEditTreeMember } from '../lib/profileClaim'
 import {
   exploreAccessHint,
+  exploreTreeHref,
   resolveExploreAccess,
 } from '../lib/treeExplore'
+import { fetchUserProfile, hasActivePremium } from '../lib/userProfile'
 import { DashIcons } from './DashboardLayout'
 
 type Props = {
@@ -35,32 +37,60 @@ export default function ExploreTreeMemberModal({
   const dialogRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const [checking, setChecking] = useState(false)
+  const [viewerPremium, setViewerPremium] = useState<boolean | null>(null)
   const [canExplore, setCanExplore] = useState(false)
   const [exploreRootUid, setExploreRootUid] = useState<string | null>(null)
-  const [accessReason, setAccessReason] = useState<'inviter' | 'invitee' | 'none'>('none')
+  const [exploreFocusMemberId, setExploreFocusMemberId] = useState<string | null>(null)
+  const [accessReason, setAccessReason] = useState<'inviter' | 'invitee' | 'unclaimed' | 'none'>(
+    'none',
+  )
 
   useEffect(() => {
     if (!open || !member || !viewerUid) {
       setCanExplore(false)
       setExploreRootUid(null)
+      setExploreFocusMemberId(null)
       setAccessReason('none')
       return
     }
 
     let cancelled = false
     setChecking(true)
-    void resolveExploreAccess(viewerUid, member, viewerInvitedByUid).then((result) => {
+    void resolveExploreAccess(viewerUid, member, viewerInvitedByUid, {
+      treeHostUid: treeOwnerUid || viewerInvitedByUid || viewerUid,
+    }).then((result) => {
       if (cancelled) return
       setCanExplore(result.allowed)
       setExploreRootUid(result.rootUid)
-      setAccessReason(result.reason === 'self' ? 'none' : result.reason)
+      setExploreFocusMemberId(result.focusMemberId ?? null)
+      setAccessReason(
+        result.reason === 'self' || result.reason === 'none' ? 'none' : result.reason,
+      )
       setChecking(false)
     })
 
     return () => {
       cancelled = true
     }
-  }, [open, member, viewerUid, viewerInvitedByUid])
+  }, [open, member, viewerUid, viewerInvitedByUid, treeOwnerUid])
+
+  useEffect(() => {
+    if (!open || !viewerUid) {
+      setViewerPremium(null)
+      return
+    }
+    let cancelled = false
+    void fetchUserProfile(viewerUid)
+      .then((profile) => {
+        if (!cancelled) setViewerPremium(hasActivePremium(profile))
+      })
+      .catch(() => {
+        if (!cancelled) setViewerPremium(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, viewerUid])
 
   useEffect(() => {
     if (!open) return
@@ -78,9 +108,9 @@ export default function ExploreTreeMemberModal({
     allowEdit && canViewerEditTreeMember(member, viewerUid, treeOwnerUid ?? viewerUid)
 
   function handleExplore() {
-    if (!exploreRootUid) return
+    if (!exploreRootUid || !viewerPremium) return
     onClose()
-    navigate(`/home/tree?explore=${encodeURIComponent(exploreRootUid)}`)
+    navigate(exploreTreeHref(exploreRootUid, exploreFocusMemberId))
   }
 
   return (
@@ -132,10 +162,25 @@ export default function ExploreTreeMemberModal({
               Edit details
             </button>
           ) : null}
-          {checking ? (
+          {checking || (canExplore && exploreRootUid && viewerPremium === null) ? (
             <button type="button" className="btn-modal-outline" disabled>
               Checking tree access…
             </button>
+          ) : canExplore && exploreRootUid && viewerPremium === false ? (
+            <>
+              <button
+                type="button"
+                className="btn-modal-outline"
+                disabled
+                aria-disabled="true"
+                title="Explore Family Tree is a Premium feature"
+              >
+                Explore their family tree
+              </button>
+              <Link to="/home/premium" className="claimed-premium-label" onClick={onClose}>
+                Premium feature
+              </Link>
+            </>
           ) : canExplore && exploreRootUid ? (
             <button
               type="button"

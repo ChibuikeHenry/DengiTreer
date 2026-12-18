@@ -4,6 +4,7 @@ import {
   type ParentPickMode,
   type ParentPickOption,
 } from '../hooks/useTreeParentPickOptions'
+import { PERSON_TITLES } from '../lib/personTitles'
 import type { SiblingRelationship } from '../lib/siblingRelationship'
 import { getTodayString } from '../lib/lifeDates'
 import { DashIcons } from './DashboardLayout'
@@ -35,6 +36,7 @@ type PersonalInfoProps = {
   firstName: string
   middleName: string
   lastName: string
+  title?: string
   dob: string
   dateOfDeath?: string
   gender: string
@@ -43,6 +45,7 @@ type PersonalInfoProps = {
   onFirstName: (v: string) => void
   onMiddleName: (v: string) => void
   onLastName: (v: string) => void
+  onTitle?: (v: string) => void
   onDob: (v: string) => void
   onDateOfDeath?: (v: string) => void
   onGender: (v: string) => void
@@ -55,6 +58,7 @@ export function PersonalInfoFields({
   firstName,
   middleName,
   lastName,
+  title = '',
   dob,
   dateOfDeath = '',
   gender,
@@ -63,6 +67,7 @@ export function PersonalInfoFields({
   onFirstName,
   onMiddleName,
   onLastName,
+  onTitle,
   onDob,
   onDateOfDeath,
   onGender,
@@ -73,6 +78,23 @@ export function PersonalInfoFields({
 
   return (
     <>
+      {onTitle ? (
+        <label className="field">
+          <span>Title (optional)</span>
+          <select
+            value={title}
+            onChange={(e) => onTitle(e.target.value)}
+            aria-label="Title"
+          >
+            <option value="">No title</option>
+            {PERSON_TITLES.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div className="form-row form-row-3">
         <label className="field">
           <span>First Name</span>

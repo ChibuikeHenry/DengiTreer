@@ -274,6 +274,36 @@ exports.adminCreateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
                 .collection('familyMembers')
                 .doc(token)
                 .set(memberDoc);
+            // If we're adding a parent under an ego parent (dad/mom), also mirror them
+            // onto the owner's tree as grandparents so the pedigree shows arrows without
+            // asking the member to re-add grandparents.
+            if (role === 'parent') {
+                const hostInvite = await db.collection('invitations').doc(builtForMemberId).get();
+                const host = hostInvite.data() ?? {};
+                const hostRole = String(host.role ?? '').trim();
+                const hostSlot = String(host.parentSlot ?? '').trim();
+                if (hostRole === 'parent') {
+                    const lineageSide = hostSlot === 'father' ? 'paternal' : hostSlot === 'mother' ? 'maternal' : null;
+                    await db.collection('invitations').doc(token).set({
+                        role: 'grandparent',
+                        lineageSide,
+                        builtForMemberId: null,
+                        parentSlot: parentSlot && parentSlot !== 'unknown' ? parentSlot : null,
+                        parentKind,
+                    }, { merge: true });
+                    await db
+                        .collection('users')
+                        .doc(treeOwnerUid)
+                        .collection('familyMembers')
+                        .doc(token)
+                        .set({
+                        ...memberDoc,
+                        role: 'grandparent',
+                        lineageSide,
+                        builtForMemberId: null,
+                    }, { merge: true });
+                }
+            }
         }
         else {
             await db.collection('users').doc(treeOwnerUid).collection('familyMembers').doc(token).set(memberDoc);
@@ -342,12 +372,17 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         ? parseLineageSide(request.data?.lineageSide)
         : null;
     const siblingRelationship = role === 'sibling' ? parseSiblingRelationship(request.data?.siblingRelationship) : null;
-    const sharedFatherMemberId = role === 'sibling' || role === 'child'
-        ? optionalTrim(request.data?.sharedFatherMemberId)
-        : null;
-    const sharedMotherMemberId = role === 'sibling' || role === 'child'
-        ? optionalTrim(request.data?.sharedMotherMemberId)
-        : null;
+    // Only touch shared-parent links when the client explicitly sends them for child/sibling
+    // edits. Omitted keys (incidental edits) must not wipe existing links.
+    const sharedParentPatch = {};
+    if (role === 'sibling' || role === 'child') {
+        if (Object.prototype.hasOwnProperty.call(request.data ?? {}, 'sharedFatherMemberId')) {
+            sharedParentPatch.sharedFatherMemberId = optionalTrim(request.data?.sharedFatherMemberId);
+        }
+        if (Object.prototype.hasOwnProperty.call(request.data ?? {}, 'sharedMotherMemberId')) {
+            sharedParentPatch.sharedMotherMemberId = optionalTrim(request.data?.sharedMotherMemberId);
+        }
+    }
     let gender = optionalTrim(request.data?.gender);
     if (!gender) {
         gender =
@@ -397,8 +432,7 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         parentSlot,
         parentKind,
         lineageSide,
-        sharedFatherMemberId,
-        sharedMotherMemberId,
+        ...sharedParentPatch,
         siblingRelationship,
         dateOfBirth,
         dateOfDeath,
@@ -424,8 +458,7 @@ exports.adminUpdateFamilyMemberForTree = (0, https_1.onCall)(async (request) => 
         parentSlot,
         parentKind,
         lineageSide,
-        sharedFatherMemberId,
-        sharedMotherMemberId,
+        ...sharedParentPatch,
         siblingRelationship,
         dateOfBirth,
         dateOfDeath,

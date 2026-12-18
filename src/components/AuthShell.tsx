@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
+import BrandMark from './BrandMark'
 
 export function AuthBrand() {
   return (
     <Link to="/" className="auth-brand">
+      <BrandMark className="auth-brand-mark" />
       <span className="auth-brand-name">DengiTree</span>
       <span className="auth-brand-tagline">Your Family. Your Story. Connected.</span>
     </Link>

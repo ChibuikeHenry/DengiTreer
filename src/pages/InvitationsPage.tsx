@@ -581,7 +581,9 @@ export default function InvitationsPage() {
                       setEditingMember({
                         id: item.token,
                         firstName: item.inviteeFirstName || item.inviteeName?.split(' ')[0] || '',
+                        middleName: item.inviteeMiddleName || '',
                         lastName: item.inviteeLastName || item.inviteeName?.split(' ').slice(-1)[0] || '',
+                        title: item.title,
                         displayName: item.inviteeName || 'Family member',
                         role: item.role,
                         photoURL: item.photoURL,

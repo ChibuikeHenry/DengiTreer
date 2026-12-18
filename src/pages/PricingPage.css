@@ -335,10 +335,29 @@
 }
 
 .price-amount-light {
-  font-size: 2.2rem;
+  font-size: 3.05rem;
   font-weight: 800;
   color: #ffffff;
   letter-spacing: -0.02em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+
+.billing-option.is-selected strong,
+.billing-option strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-option:has(.billing-popular-pill) {
+  padding: 0.35rem 0.45rem;
+  border-radius: 10px;
+  background: rgba(242, 183, 5, 0.16);
+  border: 1px solid rgba(242, 183, 5, 0.45);
+}
+
+.billing-option:has(.billing-popular-pill) strong {
+  font-size: 1.28rem;
+  font-weight: 800;
+  color: #ffffff;
 }
 
 .price-period-light {
@@ -389,10 +408,15 @@
 }
 
 .billing-popular-pill {
-  margin-left: 0.15rem;
-  padding: 0.15rem 0.55rem;
-  font-size: 0.65rem;
-  letter-spacing: 0.02em;
+  margin-left: 0.2rem;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: #f2b705;
+  color: #14240c;
+  border: 1px solid #ffe08a;
+  box-shadow: 0 1px 0 rgba(20, 36, 12, 0.2);
 }
 
 .billing-option input[type='radio'] {

@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactNode, type SVGProps } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { isChatEnabled, profileFullName, resolveUserProfileForForm } from '../lib/userProfile'
+import {
+  isChatEnabled,
+  premiumTrialDaysLeft,
+  profileFullName,
+  resolveUserProfileForForm,
+} from '../lib/userProfile'
+import BrandMark from './BrandMark'
 import DashboardTreeSearch from './DashboardTreeSearch'
 import NotificationBell from './NotificationBell'
 import ProfileAvatar from './ProfileAvatar'
@@ -186,6 +192,12 @@ const navItems = [
   { to: '/home/chat', label: 'Chat', icon: DashIcons.chat, chatOnly: true },
 ] as const
 
+const bottomTabsBase = [
+  { to: '/home', label: 'Home', icon: DashIcons.home, end: true },
+  { to: '/home/tree', label: 'Tree', icon: DashIcons.tree },
+  { to: '/home/people', label: 'People', icon: DashIcons.people },
+] as const
+
 type DashboardLayoutProps = {
   children: ReactNode
   sidebarOpen: boolean
@@ -204,14 +216,27 @@ export default function DashboardLayout({
   treeVersion = 0,
 }: DashboardLayoutProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, logout } = useAuth()
   const [displayName, setDisplayName] = useState('Member')
   const [headerPhotoURL, setHeaderPhotoURL] = useState<string | null>(null)
   const [headerGender, setHeaderGender] = useState<string | null>(null)
   const [chatEnabled, setChatEnabled] = useState(true)
+  const [trialDaysLeft, setTrialDaysLeft] = useState<number | null>(null)
   const firstName = displayName.split(' ')[0] || 'Member'
   const visibleNavItems = navItems.filter(
     (item) => !('chatOnly' in item && item.chatOnly) || chatEnabled,
+  )
+  const visibleBottomTabs = [
+    ...bottomTabsBase,
+    chatEnabled
+      ? { to: '/home/chat', label: 'Chat', icon: DashIcons.chat }
+      : { to: '/home/photos', label: 'Photos', icon: DashIcons.image },
+  ]
+  const moreActive = !visibleBottomTabs.some((tab) =>
+    'end' in tab && tab.end
+      ? location.pathname === tab.to
+      : location.pathname === tab.to || location.pathname.startsWith(`${tab.to}/`),
   )
 
   useEffect(() => {
@@ -220,6 +245,7 @@ export default function DashboardLayout({
       setHeaderPhotoURL(null)
       setHeaderGender(null)
       setChatEnabled(true)
+      setTrialDaysLeft(null)
       return
     }
     let cancelled = false
@@ -231,6 +257,7 @@ export default function DashboardLayout({
       setHeaderPhotoURL(user.photoURL ?? profile.photoURL ?? null)
       setHeaderGender(profile.gender ?? null)
       setChatEnabled(isChatEnabled(profile))
+      setTrialDaysLeft(premiumTrialDaysLeft(profile))
     })()
     return () => {
       cancelled = true
@@ -255,8 +282,11 @@ export default function DashboardLayout({
 
       <aside className="dash-sidebar" aria-label="Dashboard">
         <div className="dash-brand">
-          <span className="dash-brand-name">DengiTree</span>
-          <span className="dash-brand-tag">Your Family. Your Story. Connected.</span>
+          <BrandMark className="dash-brand-mark" />
+          <div className="dash-brand-copy">
+            <span className="dash-brand-name">DengiTree</span>
+            <span className="dash-brand-tag">Your Family. Your Story. Connected.</span>
+          </div>
         </div>
 
         <nav className="dash-nav">
@@ -282,6 +312,13 @@ export default function DashboardLayout({
         <div className="dash-premium">
           <div className="dash-premium-icon">{DashIcons.star()}</div>
           <p className="dash-premium-title">Go Premium</p>
+          {trialDaysLeft != null ? (
+            <p className="dash-premium-text">
+              <Link to="/home/premium" onClick={onCloseSidebar} style={{ color: 'inherit', fontWeight: 700 }}>
+                Premium trial: {trialDaysLeft} {trialDaysLeft === 1 ? 'day' : 'days'} left
+              </Link>
+            </p>
+          ) : null}
           <p className="dash-premium-text">
             Unlock advanced features and Preserve for family legacy.
           </p>
@@ -305,6 +342,11 @@ export default function DashboardLayout({
           >
             {DashIcons.menu()}
           </button>
+
+          <Link to="/home" className="dash-top-brand" aria-label="DengiTree home">
+            <BrandMark className="dash-top-brand-mark" />
+            <span className="dash-top-brand-name">DengiTree</span>
+          </Link>
 
           <DashboardTreeSearch treeVersion={treeVersion} />
 
@@ -345,12 +387,12 @@ export default function DashboardLayout({
               >
                 {DashIcons.chevron()}
               </button>
-              <div className="dash-user-dropdown">
+              <div className="dash-user-dropdown" role="menu">
                 <p className="dash-user-greeting">Hi, {firstName}</p>
-                <button type="button" onClick={() => navigate('/home/profile')}>
+                <button type="button" role="menuitem" onClick={() => navigate('/home/profile')}>
                   Edit profile
                 </button>
-                <button type="button" onClick={handleLogout}>
+                <button type="button" role="menuitem" onClick={handleLogout}>
                   Log out
                 </button>
               </div>
@@ -359,6 +401,31 @@ export default function DashboardLayout({
         </header>
 
         <div className="dash-content">{children}</div>
+
+        <nav className="dash-bottom-nav" aria-label="Primary">
+          {visibleBottomTabs.map((tab) => (
+            <NavLink
+              key={tab.to}
+              to={tab.to}
+              end={tab.to === '/home'}
+              className={({ isActive }) =>
+                `dash-bottom-tab${isActive ? ' is-active' : ''}`
+              }
+            >
+              {tab.icon({ width: 22, height: 22 })}
+              <span>{tab.label}</span>
+            </NavLink>
+          ))}
+          <button
+            type="button"
+            className={`dash-bottom-tab${moreActive || sidebarOpen ? ' is-active' : ''}`}
+            onClick={onToggleSidebar}
+            aria-label="More"
+          >
+            {DashIcons.menu({ width: 22, height: 22 })}
+            <span>More</span>
+          </button>
+        </nav>
       </div>
     </div>
   )

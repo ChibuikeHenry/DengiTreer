@@ -63,6 +63,12 @@ exports.createSupportTicket = (0, https_1.onCall)(async (request) => {
     const chatId = supportChatId(ticketRef.id);
     const chatRef = db.collection('chats').doc(chatId);
     const preview = message.slice(0, 240);
+    const now = new Date();
+    const y = now.getUTCFullYear();
+    const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(now.getUTCDate()).padStart(2, '0');
+    const shortId = ticketRef.id.slice(0, 6).toUpperCase();
+    const refNumber = `DT-${y}${m}${d}-${shortId}`;
     const batch = db.batch();
     batch.set(ticketRef, {
         uid,
@@ -70,6 +76,7 @@ exports.createSupportTicket = (0, https_1.onCall)(async (request) => {
         displayName,
         subject,
         category,
+        refNumber,
         status: 'open',
         chatId,
         assignedAdminUid: null,
@@ -83,6 +90,7 @@ exports.createSupportTicket = (0, https_1.onCall)(async (request) => {
     batch.set(chatRef, {
         type: 'support',
         ticketId: ticketRef.id,
+        refNumber,
         title: subject,
         requesterUid: uid,
         participantIds: [uid],
@@ -100,7 +108,7 @@ exports.createSupportTicket = (0, https_1.onCall)(async (request) => {
         createdAt: firestore_1.FieldValue.serverTimestamp(),
     });
     await batch.commit();
-    return { ok: true, ticketId: ticketRef.id, chatId };
+    return { ok: true, ticketId: ticketRef.id, chatId, refNumber };
 });
 /** Admin opens (in progress) or closes a support ticket. */
 exports.updateSupportTicketStatus = (0, https_1.onCall)(async (request) => {

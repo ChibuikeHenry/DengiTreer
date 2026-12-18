@@ -80,6 +80,7 @@ service cloud.firestore {
           'premiumExpiresAt',
           'premiumPlanId',
           'premiumNonRecurring',
+          'premiumTrialStartedAt',
         ]);
       allow update: if isAuthed()
         && request.auth.uid == uid
@@ -87,6 +88,7 @@ service cloud.firestore {
           'premiumExpiresAt',
           'premiumPlanId',
           'premiumNonRecurring',
+          'premiumTrialStartedAt',
         ]);
       allow delete: if false;
 
@@ -100,10 +102,20 @@ service cloud.firestore {
       }
 
       // Admin-built sub-trees for unclaimed people on a host account.
+      // Tree owner + people invited onto that tree can read so grandparents /
+      // explore views can surface parents-of-parents without re-adding them.
       match /memberTrees/{memberId} {
-        allow read, write: if isAdmin();
+        allow read: if isAdmin() || (isAuthed() && (
+          request.auth.uid == uid
+          || (myInvitedByUid() != null && myInvitedByUid() == uid)
+        ));
+        allow write: if isAdmin();
         match /familyMembers/{relativeId} {
-          allow read, write: if isAdmin();
+          allow read: if isAdmin() || (isAuthed() && (
+            request.auth.uid == uid
+            || (myInvitedByUid() != null && myInvitedByUid() == uid)
+          ));
+          allow write: if isAdmin();
         }
       }
 
